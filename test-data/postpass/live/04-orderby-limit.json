@@ -1,0 +1,7 @@
+{ 
+"postpass_properties": { "generator": "Postpass API 0.2", "timestamp": "2026-11-25T22:29:38Z" }, 
+"result" : [ 
+{"osm_type":"N","osm_id":13546755244},
+{"osm_type":"N","osm_id":14252783797},
+{"osm_type":"N","osm_id":14252783798}
+]}

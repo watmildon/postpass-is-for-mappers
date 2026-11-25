@@ -1,0 +1,25 @@
+{ 
+"postpass_properties": { "generator": "Postpass API 0.2", "timestamp": "2026-11-25T22:29:38Z" }, 
+"result" : [ 
+{"osm_type":"R","osm_id":1333212},
+{"osm_type":"R","osm_id":1540219},
+{"osm_type":"R","osm_id":4854903},
+{"osm_type":"W","osm_id":85580651},
+{"osm_type":"W","osm_id":90034221},
+{"osm_type":"W","osm_id":90034224},
+{"osm_type":"W","osm_id":90034227},
+{"osm_type":"W","osm_id":90180591},
+{"osm_type":"W","osm_id":93336783},
+{"osm_type":"W","osm_id":98329433},
+{"osm_type":"W","osm_id":98329466},
+{"osm_type":"W","osm_id":108340679},
+{"osm_type":"W","osm_id":108340680},
+{"osm_type":"W","osm_id":108340681},
+{"osm_type":"W","osm_id":108340682},
+{"osm_type":"W","osm_id":108340683},
+{"osm_type":"W","osm_id":108340687},
+{"osm_type":"W","osm_id":108340693},
+{"osm_type":"W","osm_id":108340697},
+{"osm_type":"W","osm_id":108340699},
+{"osm_type":"W","osm_id":108340704}
+]}

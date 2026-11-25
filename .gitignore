@@ -1,0 +1,51 @@
+# Gradle / build
+build/
+.gradle/
+*.class
+*.jar
+*.war
+# ./gradlew needs the wrapper jar in the repository
+!gradle/wrapper/gradle-wrapper.jar
+
+# IDE and Java tooling
+.idea/
+*.iml
+.vscode/
+bin/
+.classpath
+.project
+.settings/
+*.swp
+
+# OS
+.DS_Store
+Thumbs.db
+
+# LLM / assistant files stay out of the repo
+CLAUDE.md
+CLAUDE.local.md
+.claude/
+AGENTS.md
+*.agent.md
+GEMINI.md
+.gemini/
+.codex/
+.cursor/
+.cursorrules
+.cursorignore
+.aider*
+.windsurf/
+.windsurfrules
+.continue/
+.github/copilot-*
+
+# Secrets and local endpoints
+.overpass-url
+.overpassurl
+.overpass-secondary-url
+.opencage-key
+.mapillary-token
+.env
+*.env
+cookie.txt
+cookies.txt

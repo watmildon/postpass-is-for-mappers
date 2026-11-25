@@ -1,0 +1,25 @@
+{ 
+"postpass_properties": { "generator": "Postpass API 0.2", "timestamp": "2026-11-25T22:29:38Z" }, 
+"result" : [ 
+{"osm_type":"N","osm_id":29949102},
+{"osm_type":"N","osm_id":1210315500},
+{"osm_type":"N","osm_id":1249200712},
+{"osm_type":"N","osm_id":1482293580},
+{"osm_type":"N","osm_id":1482293587},
+{"osm_type":"N","osm_id":1482293592},
+{"osm_type":"N","osm_id":1482293596},
+{"osm_type":"N","osm_id":1482293616},
+{"osm_type":"N","osm_id":1482293621},
+{"osm_type":"N","osm_id":1482293626},
+{"osm_type":"N","osm_id":1482293646},
+{"osm_type":"N","osm_id":1482293649},
+{"osm_type":"N","osm_id":1482293673},
+{"osm_type":"N","osm_id":1482293677},
+{"osm_type":"N","osm_id":1482293695},
+{"osm_type":"N","osm_id":1482293696},
+{"osm_type":"N","osm_id":1482293700},
+{"osm_type":"N","osm_id":1482293719},
+{"osm_type":"N","osm_id":1482293723},
+{"osm_type":"N","osm_id":1482293728},
+{"osm_type":"N","osm_id":1482293745}
+]}

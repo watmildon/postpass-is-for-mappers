@@ -1,0 +1,14 @@
+{
+"generator_note": {"nested": {"deep": [1, [2, {"x": 3}]]}},
+"postpass_properties": { "generator": "Postpass API 0.2", "timestamp": "2026-11-25T22:29:38Z", "extra": {"a": [1]} },
+"type": "FeatureCollection",
+"result" : [
+{"osm_type":"N","osm_id":100,"tags":{"amenity":"bench","name":"A"},"geom":{"type":"Point","coordinates":[8.4,49.0]}},
+{"osm_type":"node","osm_id":"100","name":"same node, spelled out"},
+{"osm_type":"W","osm_id":200,"way_nodes":[1,2,3,1],"area_m2":12.5,"osm_type_note":"not the type"},
+{"osm_id":300,"osm_type":"R","nested":[{"osm_type":"N","osm_id":999}]},
+{"osm_type":"W","osm_id":200},
+{"osm_type":"N","osm_id":101,"tags":null}
+],
+"trailing": [[], {}, "x", 1, null, true]
+}

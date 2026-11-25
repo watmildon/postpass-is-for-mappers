@@ -1,0 +1,1 @@
+pq: column "osm_type" does not exist
