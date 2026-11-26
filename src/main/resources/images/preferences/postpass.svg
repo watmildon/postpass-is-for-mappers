@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="24" height="24">
-  <!-- Postpass icon: a database (the PostGIS search engine) with a magnifying glass. -->
+  <!-- Postpass icon: a database (the PostGIS search engine) with a red heart. -->
   <!-- Plain attributes only (no CSS, no text) for JOSM's svgSalamander renderer. -->
 
   <!-- database cylinder: body, bands and top -->
@@ -11,8 +11,7 @@
   </g>
   <ellipse cx="104" cy="52" rx="80" ry="28" fill="#8fb3f5"/>
 
-  <!-- magnifying glass over the lower right -->
-  <path d="m206 202 34 34" fill="none" stroke="#353640" stroke-width="26" stroke-linecap="round"/>
-  <circle cx="178" cy="174" r="44" fill="#fff" stroke="#353640" stroke-width="18"/>
-  <circle cx="178" cy="174" r="16" fill="#e37438"/>
+  <!-- heart over the lower right: white halo underneath, red heart on top -->
+  <path d="m180 238-52-52a34 34 0 0 1 52-46a34 34 0 0 1 52 46z" fill="#fff" stroke="#fff" stroke-width="24" stroke-linejoin="round"/>
+  <path d="m180 238-52-52a34 34 0 0 1 52-46a34 34 0 0 1 52 46z" fill="#e0245e"/>
 </svg>
