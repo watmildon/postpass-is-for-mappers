@@ -30,6 +30,12 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
     /** Read timeout for a query, in seconds. */
     public static final String PREF_TIMEOUT_SECONDS = "postpass.timeout.seconds";
     public static final int DEFAULT_TIMEOUT_SECONDS = 300;
+    /**
+     * Read timeout for the parent-relation lookup, in seconds. Kept short: the lookup is optional and
+     * the object download waits for it. Measured at 0.5 to 1.5 s for up to 10,000 ids (PLAN.md S3).
+     */
+    public static final String PREF_PARENT_TIMEOUT_SECONDS = "postpass.parentRelations.timeout.seconds";
+    public static final int DEFAULT_PARENT_TIMEOUT_SECONDS = 30;
     /** Ask before fetching more objects than this. */
     public static final String PREF_CONFIRM_ABOVE = "postpass.refetch.confirmAbove";
     public static final int DEFAULT_CONFIRM_ABOVE = 500;
@@ -56,6 +62,7 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
     public static final String HELP_URL = "https://wiki.openstreetmap.org/wiki/Postpass";
 
     static final int MAX_TIMEOUT_SECONDS = 36_000;
+    static final int MIN_PARENT_TIMEOUT_SECONDS = 5;
     /**
      * Highest value for either limit. At this many rows the id answer stays far below
      * {@code PostpassClient}'s 16 MB answer cap, so the refusal always comes first.
@@ -64,6 +71,8 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
 
     private final JTextField serverUrl = new JTextField(40);
     private final JSpinner timeout = new JSpinner(new SpinnerNumberModel(DEFAULT_TIMEOUT_SECONDS, 10, MAX_TIMEOUT_SECONDS, 30));
+    private final JSpinner parentTimeout = new JSpinner(
+            new SpinnerNumberModel(DEFAULT_PARENT_TIMEOUT_SECONDS, MIN_PARENT_TIMEOUT_SECONDS, MAX_TIMEOUT_SECONDS, 10));
     private final JSpinner confirmAbove = new JSpinner(new SpinnerNumberModel(DEFAULT_CONFIRM_ABOVE, 1, MAX_MAX, 100));
     private final JSpinner max = new JSpinner(new SpinnerNumberModel(DEFAULT_MAX, 1, MAX_MAX, 1000));
 
@@ -80,6 +89,11 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
     /** Read timeout in seconds, at least 1. */
     public static int timeoutSeconds() {
         return Math.max(1, Config.getPref().getInt(PREF_TIMEOUT_SECONDS, DEFAULT_TIMEOUT_SECONDS));
+    }
+
+    /** Read timeout of the parent-relation lookup in seconds, at least 1. */
+    public static int parentTimeoutSeconds() {
+        return Math.max(1, Config.getPref().getInt(PREF_PARENT_TIMEOUT_SECONDS, DEFAULT_PARENT_TIMEOUT_SECONDS));
     }
 
     /** Confirm above this many objects, at least 1. */
@@ -120,6 +134,12 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
 
         gc.gridx = 0;
         gc.gridy++;
+        panel.add(new JLabel(tr("Wait for parent relations (seconds):")), gc);
+        gc.gridx = 1;
+        panel.add(parentTimeout, gc);
+
+        gc.gridx = 0;
+        gc.gridy++;
         panel.add(new JLabel(tr("Ask before downloading more than:")), gc);
         gc.gridx = 1;
         panel.add(confirmAbove, gc);
@@ -149,11 +169,14 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
 
         serverUrl.setToolTipText(tr("Base address of the Postpass API; ''interpreter'' is added to it"));
         timeout.setToolTipText(tr("How long to wait for Postpass to answer a query. Cancel always works."));
+        parentTimeout.setToolTipText(tr("How long to wait for the parent relation lookup. "
+                + "If it takes longer, the objects are downloaded without their parent relations."));
         confirmAbove.setToolTipText(tr("Above this many objects you are asked before they are downloaded from the OSM API"));
         max.setToolTipText(tr("Queries finding more objects than this are refused; add a LIMIT or narrow the area"));
 
         serverUrl.setText(serverUrl());
         timeout.setValue(Math.min(MAX_TIMEOUT_SECONDS, Math.max(10, timeoutSeconds())));
+        parentTimeout.setValue(Math.min(MAX_TIMEOUT_SECONDS, Math.max(MIN_PARENT_TIMEOUT_SECONDS, parentTimeoutSeconds())));
         confirmAbove.setValue(Math.min(MAX_MAX, confirmAbove()));
         max.setValue(Math.min(MAX_MAX, max()));
         createPreferenceTabWithScrollPane(gui, panel);
@@ -165,6 +188,7 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
         // The default is stored as "unset", so a future change of the default reaches the user.
         Config.getPref().put(PREF_SERVER_URL, url.isEmpty() || DEFAULT_SERVER_URL.equals(url) ? null : url);
         Config.getPref().putInt(PREF_TIMEOUT_SECONDS, ((Number) timeout.getValue()).intValue());
+        Config.getPref().putInt(PREF_PARENT_TIMEOUT_SECONDS, ((Number) parentTimeout.getValue()).intValue());
         Config.getPref().putInt(PREF_CONFIRM_ABOVE, ((Number) confirmAbove.getValue()).intValue());
         Config.getPref().putInt(PREF_MAX, ((Number) max.getValue()).intValue());
         return false;

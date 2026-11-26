@@ -74,6 +74,63 @@ public final class PostpassClient {
         return new PostpassClient(PostpassPreferences.serverUrl(), PostpassPreferences.timeoutSeconds());
     }
 
+    /**
+     * A client for the parent-relation lookup: the configured server with the parent lookup's own,
+     * shorter timeout ({@value PostpassPreferences#PREF_PARENT_TIMEOUT_SECONDS}), so that this optional
+     * step cannot hold up the object download for minutes.
+     */
+    public static PostpassClient forParentLookup() {
+        return new PostpassClient(PostpassPreferences.serverUrl(), PostpassPreferences.parentTimeoutSeconds());
+    }
+
+    /** The read timeout in milliseconds (tests). */
+    int getReadTimeoutMs() {
+        return readTimeoutMs;
+    }
+
+    /** True when the failure (or one of its causes) is a read or connect timeout. */
+    public static boolean isTimeout(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.SocketTimeoutException) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * True when the failure (or one of its causes) is a connect timeout: the JDK's socket says
+     * "Connect timed out" (or "connect timed out"), where a read timeout says "Read timed out".
+     */
+    static boolean isConnectTimeout(Throwable e) {
+        for (Throwable t = e; t != null; t = t.getCause()) {
+            if (t instanceof java.net.SocketTimeoutException && t.getMessage() != null
+                    && t.getMessage().toLowerCase(Locale.ROOT).contains("connect timed out")) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /**
+     * Postpass did not answer within the client's read timeout (a connect timeout is an ordinary
+     * {@link IOException}). Carries the read timeout that was used, so a message can name it.
+     */
+    public static final class ReadTimeoutException extends IOException {
+        private static final long serialVersionUID = 1L;
+        private final int timeoutSeconds;
+
+        ReadTimeoutException(String message, Throwable cause, int timeoutSeconds) {
+            super(message, cause);
+            this.timeoutSeconds = timeoutSeconds;
+        }
+
+        /** The read timeout the request had, in seconds. */
+        public int getTimeoutSeconds() {
+            return timeoutSeconds;
+        }
+    }
+
     /** JOSM's own agent string plus {@code postpass-is-for-mappers/<version>}. */
     public static String userAgent() {
         return Version.getInstance().getFullAgentString() + " postpass-is-for-mappers/" + PostpassPlugin.getVersion();
@@ -144,6 +201,9 @@ public final class PostpassClient {
             throw e;
         } catch (IOException e) {
             checkCancelled(e);
+            if (isTimeout(e) && !isConnectTimeout(e)) {
+                throw new ReadTimeoutException(describe(e), e, readTimeoutMs / 1000);
+            }
             throw new IOException(describe(e), e);
         } finally {
             current = null;

@@ -70,5 +70,10 @@ id lists, which is why they are large. The same ODbL note applies.
 | `09-missing-table` | The dozens query against a table that does not exist | 400 `pq: relation "planet_osm_rels_missing" does not exist` |
 | `10-run-nw-thousand-limit50` | Query 08 with `LIMIT 50` (a maximum of 49) | 200: 50 rows, the "too many parents" case |
 
+These requests were sent with literal arrays, `&& ARRAY[...]::bigint[]`. Since spike S3 the
+plugin sends every list as a sub-select, `&& (SELECT ARRAY[...]::bigint[])`, otherwise with the
+same branches and ids; `ParentQueryTest` applies only that wrapping to the recorded `.sql` before
+comparing. The recordings are kept as they were sent.
+
 `input-ids-from-s1-fixtures.json` is not an answer: it is the id list (per type, in answer order)
 taken from the S1 files `01`, `02`, `03`, `05` and `10`, from which `03`/`04`/`05` were built.

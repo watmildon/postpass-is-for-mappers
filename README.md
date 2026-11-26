@@ -118,6 +118,14 @@ and relation updates work.
   `planet_osm_member_ids`), as the public Postpass has. On a server without it, or if the lookup
   fails for any other reason, the objects are still downloaded and a notification says that
   parent relations could not be looked up.
+* The lookup is one request, whatever the number of objects. Its SQL always has the same shape:
+  two parts joined by `UNION ALL` (the nodes and the ways, or one type's ids split in two, or a
+  single id in both), each matching its ids through a sub-select array
+  (`&& (SELECT ARRAY[...]::bigint[])`). That shape keeps Postgres on the member index for any
+  number of ids, so the lookup normally takes about a second, even for 10,000 objects.
+* The lookup has its own timeout (**Wait for parent relations**, 30 seconds by default), so it
+  holds up the download for at most that long: if Postpass does not answer in time, the
+  objects are downloaded without their parent relations and a notification says so.
 * Unlike **Download referrers**, the Postpass lookup costs one request in total, not one OSM API
   request per object, and it does not add the ways that use a node.
 * Parent relations go into the layer that holds the objects found. If that download failed or
@@ -224,7 +232,8 @@ problems and timeouts are described in plain words.
 | Setting | Default | What it does |
 |---|---|---|
 | Postpass server | `https://postpass.geofabrik.de/api/` | Base address of the Postpass API; `interpreter` is added to it. **Reset to default** restores it. |
-| Wait for an answer (seconds) | 300 | How long to wait for Postpass. Cancel always works. |
+| Wait for an answer (seconds) | 300 | How long to wait for Postpass to answer your query. Cancel always works. |
+| Wait for parent relations (seconds) | 30 | How long to wait for the parent relation lookup. If it takes longer, the objects are downloaded without their parent relations. |
 | Ask before downloading more than | 500 objects | Above this you are asked before the objects are downloaded. |
 | Never download more than | 10,000 objects | Queries finding more are refused. At most 100,000. |
 
@@ -234,7 +243,8 @@ Also stored, under JOSM's advanced preferences: `postpass.refetch.parentRelation
 queries and history),
 `postpass.query-list.opened`, and `download.tabsplit.postpassdownloadpanel` (the tab's height).
 The settings in the table are `postpass.server.url`, `postpass.timeout.seconds`,
-`postpass.refetch.confirmAbove` and `postpass.refetch.max`.
+`postpass.parentRelations.timeout.seconds`, `postpass.refetch.confirmAbove` and
+`postpass.refetch.max`.
 
 ## Postpass terms of use and attribution
 

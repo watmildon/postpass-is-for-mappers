@@ -61,7 +61,10 @@ sourceSets {
 }
 
 test {
-    useJUnitPlatform()
+    // Tests tagged "live" talk to real servers; they run only through liveParity below.
+    useJUnitPlatform {
+        excludeTags 'live'
+    }
     jvmArgs += [
         '--add-exports=java.base/sun.security.action=ALL-UNNAMED',
         '--add-exports=java.desktop/com.sun.imageio.plugins.jpeg=ALL-UNNAMED',
@@ -72,5 +75,32 @@ test {
         showStandardStreams = true
         events 'failed'
         exceptionFormat 'full'
+    }
+}
+
+// The live Overpass-vs-Postpass parity experiment (ParityLiveTest). Not part of build or check:
+// it talks to the network. Run: ./gradlew liveParity -Pparity.out=<directory for the results>
+tasks.register('liveParity', Test) {
+    description = 'Runs the live parity experiment (network: private Overpass, public Postpass and OSM API).'
+    group = 'verification'
+    testClassesDirs = sourceSets.test.output.classesDirs
+    classpath = sourceSets.test.runtimeClasspath
+    useJUnitPlatform {
+        includeTags 'live'
+    }
+    jvmArgs += [
+        '--add-exports=java.base/sun.security.action=ALL-UNNAMED',
+        '--add-exports=java.desktop/com.sun.imageio.plugins.jpeg=ALL-UNNAMED',
+        '--add-exports=java.desktop/com.sun.imageio.spi=ALL-UNNAMED',
+        '-Djava.awt.headless=true'
+    ]
+    maxHeapSize = '2g'
+    systemProperty 'parity.out', project.findProperty('parity.out') ?: layout.buildDirectory.dir('parity').get().asFile.path
+    // Optional: a comma-separated list of query ids (Q01,...) to run only those.
+    systemProperty 'parity.only', project.findProperty('parity.only') ?: ''
+    outputs.upToDateWhen { false }
+    testLogging {
+        events 'failed'
+        exceptionFormat 'short'
     }
 }

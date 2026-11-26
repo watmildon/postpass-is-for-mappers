@@ -73,7 +73,18 @@ in the manual checklist.
    never blocked). Then, if "Download parent relations" is ticked, it sends the parent query
    (`ParentQuery`, the only schema-specific SQL) with another new client, under the same progress
    dialog; not when "Download referrers" is ticked, since JOSM's referrer download brings the
-   parents anyway. It catches everything, including runtime exceptions, and carries it to `finish()`:
+   parents anyway. That client (`PostpassClient.forParentLookup`) has the parent lookup's own
+   read timeout, `postpass.parentRelations.timeout.seconds` (30 s by default), not the 300 s of
+   the user's query. A read timeout comes back from the client as
+   `PostpassClient.ReadTimeoutException`, which carries the timeout that client had; it is
+   recorded as `TIMED_OUT` (the notice names that number) and the objects are downloaded without
+   parents. A connect timeout (fixed 15 s) is an ordinary `FAILED` lookup. `ParentQuery` sends
+   every id list, whatever its length, in the same shape: always two `UNION ALL` branches (nodes
+   and ways; one type's list in two halves; or a single id in both branches) and always a
+   sub-select array, `&& (SELECT ARRAY[...]::bigint[])`, which keeps Postgres on the member index
+   (see the class comment and PLAN.md S3). A relation comes back at most once per branch, so
+   `LIMIT 2 * (max + 1)` keeps the "more than max" decision exact.
+   It catches everything, including runtime exceptions, and carries it to `finish()`:
    `PleaseWaitRunnable` would otherwise explain an IOException in OSM API words and send a
    runtime exception to the bug-report dialog. A failed or too large parent lookup is recorded
    and never fails the download.
@@ -136,6 +147,12 @@ test edits.
      still downloads the objects and shows "Parent relations could not be looked up: ..."
    * setting the maximum low (Preferences, e.g. 50) and querying ways of a busy area shows "Parent
      relations were not downloaded" while the objects still arrive
+   * a query that finds only ways (for example buildings in a city block, several hundred ways)
+     gets its parent relations within a second or two, not after minutes
+   * with "Wait for parent relations" set to its minimum and a server that is slow to answer (or a
+     local stand-in that never answers the parent query), the objects arrive after that many
+     seconds with the notification "Parent relations were not downloaded: Postpass did not answer
+     the lookup within n seconds"
 4. **Errors.** A syntax error, a query without `osm_id`, and a bad server URL each show the right
    text: the rejected query in monospace with the hint for missing id columns, and a plain message
    for the URL. No OSM-API-worded dialog and no bug-report dialog appears for any Postpass error.
@@ -144,7 +161,7 @@ test edits.
    and does not save a history item. Cancel during the parent lookup (watch the progress text)
    also downloads nothing.
 6. **Preferences.** Changing the server URL takes effect on the next run; **Reset to default**
-   works; the timeout and the two limits are used.
+   works; both timeouts and the two limits are used.
 7. **Icons** are sharp at 100% and 200% scaling (tab, preferences, plugin list).
 
 ## CI and releases

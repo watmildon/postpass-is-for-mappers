@@ -69,11 +69,18 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         /** More parent rows than the maximum: parents are left out. */
         TOO_MANY,
         /** The lookup failed; {@link #getParentProblem()} says why. */
-        FAILED
+        FAILED,
+        /**
+         * Postpass did not answer the lookup within the read timeout its client had; parents are
+         * left out. A connect timeout is {@link #FAILED}.
+         */
+        TIMED_OUT
     }
 
     private final PostpassQuery query;
     private final Supplier<Runner> runners;
+    /** The network part for the parent lookup, which has its own, shorter timeout. */
+    private final Supplier<Runner> parentRunners;
     private final Confirmer confirmer;
     private volatile boolean cancelled;
     private volatile Runner current;
@@ -83,6 +90,8 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
     private ParentStatus parentStatus = ParentStatus.NOT_ASKED;
     private List<PrimitiveId> parents = Collections.emptyList();
     private String parentProblem;
+    /** With {@link ParentStatus#TIMED_OUT}: the read timeout the lookup's client had, in seconds. */
+    private int parentTimeoutSeconds;
     private Exception error;
 
     /** A task for the configured server, with a progress dialog. */
@@ -90,8 +99,12 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         super(tr("Postpass query"));
         this.query = query;
         this.runners = () -> clientRunner(PostpassClient.fromPreferences());
+        this.parentRunners = PARENT_CLIENTS;
         this.confirmer = PostpassQueryTask::askOnEdt;
     }
+
+    /** A fresh client per parent lookup, with the parent lookup's timeout from the preferences. */
+    static final Supplier<Runner> PARENT_CLIENTS = () -> clientRunner(PostpassClient.forParentLookup());
 
     /** Declines every confirmation: tests must never open a modal dialog. */
     static final Confirmer DECLINE = question -> false;
@@ -101,11 +114,18 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         this(query, monitor, () -> runner, DECLINE);
     }
 
-    /** A task with a given progress monitor, network part per request and confirmation (tests). */
+    /** A task with a given progress monitor, network part per request (parent lookup included) and confirmation (tests). */
     PostpassQueryTask(PostpassQuery query, ProgressMonitor monitor, Supplier<Runner> runners, Confirmer confirmer) {
+        this(query, monitor, runners, runners, confirmer);
+    }
+
+    /** A task with separate network parts for the query and for the parent lookup (tests). */
+    PostpassQueryTask(PostpassQuery query, ProgressMonitor monitor, Supplier<Runner> runners, Supplier<Runner> parentRunners,
+            Confirmer confirmer) {
         super(tr("Postpass query"), monitor, false);
         this.query = query;
         this.runners = runners;
+        this.parentRunners = parentRunners;
         this.confirmer = confirmer;
     }
 
@@ -130,9 +150,9 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         return answer != null && answer == JOptionPane.YES_OPTION;
     }
 
-    /** Send one request with a fresh runner; null when cancelled. */
-    private String send(String sql) throws IOException {
-        Runner r = runners.get();
+    /** Send one request with a fresh runner from {@code from}; null when cancelled. */
+    private String send(String sql, Supplier<Runner> from) throws IOException {
+        Runner r = from.get();
         current = r;
         try {
             if (cancelled) {
@@ -157,7 +177,7 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
             String sql = IdQuery.wrap(query.preparedSql(), max);
             ProgressMonitor pm = getProgressMonitor();
             pm.indeterminateSubTask(tr("Waiting for Postpass. Cancel stops the query on the server."));
-            String body = send(sql);
+            String body = send(sql, runners);
             if (body == null) {
                 return;
             }
@@ -197,8 +217,10 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
     }
 
     /**
-     * The second request: the relations containing the found nodes and ways. A cancel propagates
-     * (it aborts the whole download); any other failure only costs the parents.
+     * The second request: the relations containing the found nodes and ways, with the parent
+     * lookup's own short timeout ({@link PostpassPreferences#parentTimeoutSeconds()}). A cancel
+     * propagates (it aborts the whole download); any other failure, a timeout included, only costs
+     * the parents: the objects are still downloaded, and {@link #parentNotice()} says so.
      */
     private void lookUpParents(List<PrimitiveId> ids, int max, ProgressMonitor pm) throws PostpassClient.CancelledException {
         String sql = ParentQuery.build(ids, max);
@@ -207,7 +229,7 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         }
         pm.indeterminateSubTask(tr("Looking up parent relations. Cancel stops the query on the server."));
         try {
-            String body = send(sql);
+            String body = send(sql, parentRunners);
             if (body == null) {
                 return;
             }
@@ -227,10 +249,18 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
             if (cancelled) {
                 return;
             }
-            Logging.warn("Postpass parent relation lookup failed: " + e.getMessage());
             Logging.debug(e);
-            parentStatus = ParentStatus.FAILED;
             parentProblem = shortReason(e);
+            if (e instanceof PostpassClient.ReadTimeoutException) {
+                // Only a read timeout: a connect timeout (fixed 15 s) is an ordinary failure.
+                parentTimeoutSeconds = ((PostpassClient.ReadTimeoutException) e).getTimeoutSeconds();
+                Logging.warn("Postpass parent relation lookup timed out after " + parentTimeoutSeconds
+                        + " s; the objects are downloaded without parents");
+                parentStatus = ParentStatus.TIMED_OUT;
+            } else {
+                Logging.warn("Postpass parent relation lookup failed: " + e.getMessage());
+                parentStatus = ParentStatus.FAILED;
+            }
         }
     }
 
@@ -292,6 +322,12 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
             return tr("Parent relations were not downloaded: there were more than {0}.", IdQuery.maxFromPreferences());
         case FAILED:
             return tr("Parent relations could not be looked up: {0}", Utils.escapeReservedCharactersHTML(parentProblem));
+        case TIMED_OUT:
+            return org.openstreetmap.josm.tools.I18n.trn(
+                    "Parent relations were not downloaded: Postpass did not answer the lookup within {0} second. "
+                    + "The objects are downloaded without them.",
+                    "Parent relations were not downloaded: Postpass did not answer the lookup within {0} seconds. "
+                    + "The objects are downloaded without them.", parentTimeoutSeconds, parentTimeoutSeconds);
         default:
             return null;
         }
