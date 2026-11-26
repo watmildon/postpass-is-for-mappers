@@ -1,0 +1,1 @@
+SELECT id, jsonb_array_length(members) AS member_count, members->0 AS first_member, members->1 AS second_member, (planet_osm_member_ids(members, 'W'::character(1)))[1:3] AS first_way_ids, (planet_osm_member_ids(members, 'R'::character(1)))[1:3] AS first_relation_ids, tags->>'type' AS type FROM planet_osm_rels WHERE id IN (1333212, -1333212, 1540219, -1540219, 4854903)

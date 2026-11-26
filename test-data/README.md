@@ -48,3 +48,27 @@ Written by hand in the same layout as a live answer, for cases the live server d
 demand: `node`/`way`/`relation` spelled out in any case, ids as strings, ids above 2^31, null, zero,
 negative and garbage rows, duplicates, extra columns, unknown top-level keys, and a missing or empty
 `timestamp`. They contain no real OSM data.
+
+## `postpass/parents/`: recorded for the parent-relation lookup (spike S2)
+
+Recorded 2026-11-25 from `https://postpass.geofabrik.de/api/interpreter` (and `/api/explain` for
+the `explain` files), in the same format as S1: `POST`, form-encoded, `data=<the .sql file>` and
+`options%5Bgeojson%5D=false`, `User-Agent: josm-postpass-plugin-dev/0.1`. Ten requests in total,
+strictly one after another. Bodies are as received (none trimmed); the `explain` answers echo the
+id lists, which is why they are large. The same ODbL note applies.
+
+| File | What was sent | Answer |
+|---|---|---|
+| `01-schema` | Columns and indexes of `planet_osm_rels`/`planet_osm_ways`, and the `planet_osm_*` functions | 200: `planet_osm_rels(id bigint, members jsonb, tags jsonb)`; GIN indexes on `planet_osm_member_ids(members, 'N')` and `(members, 'W')`, none for `'R'` |
+| `02-members-shape` | Three relations from S1 (and their negated ids) | 200: ids are positive (no rows for the negated ones); members are `{"ref", "role", "type"}` |
+| `03-explain-nwr-dozens` | `explain` of the parent lookup with a branch for N, W and R ids, `DISTINCT` and `ORDER BY` | 200: queue `slow`; the R branch is a sequential scan of all relations |
+| `04-explain-nw-dozens` | `explain` of the N and W branches only, no `DISTINCT` (the plugin's query) | 200: queue `medium`, two bitmap index scans |
+| `05-run-nw-dozens` | That query for the 53 nodes and 18 ways of the S1 answers (`input-ids-from-s1-fixtures.json`) | 200 in 0.48 s, empty (none of them is a relation member) |
+| `06-thousand-ids` | An id query for about a thousand nodes and ways in central Karlsruhe | 200: 700 ways and 208 nodes, the input for 07, 08 and 10 |
+| `07-explain-nw-thousand` | `explain` of the parent query for those 908 ids | 200: queue `medium` |
+| `08-run-nw-thousand` | The parent query for those 908 ids, `LIMIT 10001` | 200 in 0.51 s: 119 rows, 108 distinct relations |
+| `09-missing-table` | The dozens query against a table that does not exist | 400 `pq: relation "planet_osm_rels_missing" does not exist` |
+| `10-run-nw-thousand-limit50` | Query 08 with `LIMIT 50` (a maximum of 49) | 200: 50 rows, the "too many parents" case |
+
+`input-ids-from-s1-fixtures.json` is not an answer: it is the id list (per type, in answer order)
+taken from the S1 files `01`, `02`, `03`, `05` and `10`, from which `03`/`04`/`05` were built.

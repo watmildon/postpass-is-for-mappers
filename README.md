@@ -39,7 +39,8 @@ The plugin can be switched on without a restart. Removing or updating it needs o
 4. Click **Download**. A progress window shows while Postpass works; **Cancel** stops the query on
    the server.
 5. The objects are downloaded from the OSM API into your edit layer (or a new layer named after
-   the query if you chose **Download as new layer**), and selected.
+   the query if you chose **Download as new layer**), together with the relations they belong
+   to, and selected.
 
 ## What your query must return
 
@@ -65,15 +66,20 @@ Rows without a usable type and positive id are skipped; a notification says how 
 2. If Postpass found nothing, a notification says so. Above 500 objects you are asked first, with
    the count per type and the time of Postpass's data. Above 10,000 the download is refused: add
    a `LIMIT` or narrow the area. Both numbers can be changed in the preferences.
-3. JOSM's own object download fetches the objects from the OSM API (in batches, as
-   **File → Download object...** does). The tab's two choices are passed on:
+3. With **Download parent relations** ticked (the default) and **Download referrers** not ticked,
+   one more Postpass query asks which relations contain the nodes and ways found: routes,
+   multipolygons, boundaries, turn restrictions and so on. It sends the list of ids, not your query again, and runs under the same
+   progress window and **Cancel**. See [Parent relations](#parent-relations).
+4. JOSM's own object download fetches the objects, and their parent relations, from the OSM API
+   (in batches, as **File → Download object...** does). The tab's other two choices apply to the
+   objects your query found, not to the parent relations:
    * **Download referrers** also fetches the ways and relations that use each object. That costs
      one OSM API request per object, so it is off by default.
    * **Download relation members** fetches relations with all their members. Boundaries and routes
      can be very large, so it is off by default.
-4. The objects are merged into the active edit layer, unless you chose **Download as new layer**,
-   there is no edit layer, or the edit layer does not allow downloads. **Zoom to downloaded data**
-   zooms to them.
+5. The objects are merged into the active edit layer, unless you chose **Download as new layer**,
+   there is no edit layer, or the edit layer does not allow downloads. Only the objects your query
+   found are selected; **Zoom to downloaded data** zooms to them.
 
 Things to know:
 
@@ -82,7 +88,40 @@ Things to know:
 * The download is not a bounding-box download. **Update data** does not repeat the query; it would
   download the whole area instead, so no download area is recorded for these objects.
 * If you set JOSM to fetch objects through Overpass (`download.overpass.for-multi-fetch`), JOSM
-  uses Overpass for step 3.
+  uses Overpass for step 4.
+
+### Parent relations
+
+With only the objects themselves loaded, you could split, reverse, merge or delete a way without
+JOSM knowing that it belongs to a bus route or a multipolygon, and break the relation. With
+**Download parent relations** on, those relations are downloaded too, so JOSM's usual warnings
+and relation updates work.
+
+* Parent relations arrive **without their members** (incomplete), as with JOSM's own
+  "download parent ways/relations". Use **Download members** in the Relations panel if you need
+  them complete. They are never selected or zoomed to.
+* Direct parents only, one level up:
+  * For the **nodes and ways** found, one more Postpass query looks them up.
+  * For the **relations** found (whose parents are super-relations such as route masters), the
+    Postpass database has no index, so JOSM asks the OSM API instead: one request per relation,
+    as **Download referrers** does for a relation. Above 50 relations found this step is skipped
+    and a notification says so.
+* With **Download referrers** ticked, the Postpass parent lookup is skipped: JOSM's referrer
+  download already brings every direct parent relation (without members) of every object found,
+  at one OSM API request per object.
+* A relation your query found that is also a parent is treated as a found object (so
+  **Download relation members** applies to it).
+* If Postpass finds more parent relations than the maximum number of objects (10,000 by
+  default), none of them are downloaded and a notification says so. The objects themselves are
+  still downloaded.
+* The lookup needs a server with the standard osm2pgsql relation table (`planet_osm_rels` and
+  `planet_osm_member_ids`), as the public Postpass has. On a server without it, or if the lookup
+  fails for any other reason, the objects are still downloaded and a notification says that
+  parent relations could not be looked up.
+* Unlike **Download referrers**, the Postpass lookup costs one request in total, not one OSM API
+  request per object, and it does not add the ways that use a node.
+* Parent relations go into the layer that holds the objects found. If that download failed or
+  found nothing, they are not fetched.
 
 ## Query clean-up and placeholders
 
@@ -172,7 +211,7 @@ Other Postpass servers may use other table names.
 
 The arrow beside the editor opens **Your saved queries**: add, edit and delete queries, and
 double-click one to load it. Every query that Postpass answered without an error is also added to
-the list as a history item. The last query and the two checkboxes are remembered.
+the list as a history item. The last query and the three checkboxes are remembered.
 
 When Postpass rejects a query, its PostgreSQL error is shown as sent (repeated lines removed).
 When the server or a proxy fails, you see the HTTP status and the page title. Connection
@@ -189,9 +228,10 @@ problems and timeouts are described in plain words.
 | Ask before downloading more than | 500 objects | Above this you are asked before the objects are downloaded. |
 | Never download more than | 10,000 objects | Queries finding more are refused. At most 100,000. |
 
-Also stored, under JOSM's advanced preferences: `postpass.refetch.referrers` and
-`postpass.refetch.fullRelations` (the two checkboxes), `postpass.query` (the last query; empty
-means show the example), `postpass.queries` (saved queries and history),
+Also stored, under JOSM's advanced preferences: `postpass.refetch.parentRelations` (default on),
+`postpass.refetch.referrers` and `postpass.refetch.fullRelations` (the tab's three checkboxes),
+`postpass.query` (the last query; empty means show the example), `postpass.queries` (saved
+queries and history),
 `postpass.query-list.opened`, and `download.tabsplit.postpassdownloadpanel` (the tab's height).
 The settings in the table are `postpass.server.url`, `postpass.timeout.seconds`,
 `postpass.refetch.confirmAbove` and `postpass.refetch.max`.

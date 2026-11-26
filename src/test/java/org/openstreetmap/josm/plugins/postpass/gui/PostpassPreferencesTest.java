@@ -30,6 +30,18 @@ class PostpassPreferencesTest {
     }
 
     @Test
+    void parentRelationsAreOnByDefault() {
+        assertEquals("postpass.refetch.parentRelations", PostpassPreferences.PREF_PARENT_RELATIONS);
+        try {
+            assertEquals(true, PostpassDownloadSourcePanel.parentRelationsPreference());
+            Config.getPref().putBoolean(PostpassPreferences.PREF_PARENT_RELATIONS, false);
+            assertEquals(false, PostpassDownloadSourcePanel.parentRelationsPreference(), "the user's choice is remembered");
+        } finally {
+            Config.getPref().put(PostpassPreferences.PREF_PARENT_RELATIONS, null);
+        }
+    }
+
+    @Test
     void downloadSourceIsExpertOnlyTab() {
         PostpassDownloadSource source = new PostpassDownloadSource();
         assertEquals(true, source.onlyExpert());

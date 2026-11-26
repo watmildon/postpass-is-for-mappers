@@ -1,0 +1,7 @@
+{ 
+"postpass_properties": { "generator": "Postpass API 0.2", "timestamp": "2026-11-25T23:30:39Z" }, 
+"result" : [ 
+{"id":1333212,"member_count":4,"first_member":{"ref": 90759102, "role": "inner", "type": "W"},"second_member":{"ref": 90759100, "role": "inner", "type": "W"},"first_way_ids":[90759102,90759100,90759103],"first_relation_ids":null,"type":"multipolygon"},
+{"id":1540219,"member_count":2,"first_member":{"ref": 108459453, "role": "inner", "type": "W"},"second_member":{"ref": 108459454, "role": "outer", "type": "W"},"first_way_ids":[108459453,108459454],"first_relation_ids":null,"type":"multipolygon"},
+{"id":4854903,"member_count":1,"first_member":{"ref": 108474235, "role": "outer", "type": "W"},"second_member":null,"first_way_ids":[108474235],"first_relation_ids":null,"type":"multipolygon"}
+]}

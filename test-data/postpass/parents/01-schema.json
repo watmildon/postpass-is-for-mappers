@@ -1,0 +1,17 @@
+{ 
+"postpass_properties": { "generator": "Postpass API 0.2", "timestamp": "2026-11-25T23:28:36Z" }, 
+"result" : [ 
+{"kind":"column","a":"planet_osm_rels","b":"id bigint"},
+{"kind":"column","a":"planet_osm_rels","b":"members jsonb"},
+{"kind":"column","a":"planet_osm_rels","b":"tags jsonb"},
+{"kind":"column","a":"planet_osm_ways","b":"id bigint"},
+{"kind":"column","a":"planet_osm_ways","b":"nodes ARRAY"},
+{"kind":"column","a":"planet_osm_ways","b":"tags jsonb"},
+{"kind":"index","a":"planet_osm_rels","b":"CREATE UNIQUE INDEX planet_osm_rels_pkey ON public.planet_osm_rels USING btree (id)"},
+{"kind":"index","a":"planet_osm_rels","b":"CREATE INDEX planet_osm_rels_node_members_idx ON public.planet_osm_rels USING gin (planet_osm_member_ids(members, 'N'::character(1))) WITH (fastupdate=off)"},
+{"kind":"index","a":"planet_osm_rels","b":"CREATE INDEX planet_osm_rels_way_members_idx ON public.planet_osm_rels USING gin (planet_osm_member_ids(members, 'W'::character(1))) WITH (fastupdate=off)"},
+{"kind":"index","a":"planet_osm_ways","b":"CREATE UNIQUE INDEX planet_osm_ways_pkey ON public.planet_osm_ways USING btree (id)"},
+{"kind":"index","a":"planet_osm_ways","b":"CREATE INDEX planet_osm_ways_nodes_bucket_idx ON public.planet_osm_ways USING gin (planet_osm_index_bucket(nodes)) WITH (fastupdate=off)"},
+{"kind":"function","a":"planet_osm_index_bucket","b":"bigint[] -> bigint[]"},
+{"kind":"function","a":"planet_osm_member_ids","b":"jsonb, character -> bigint[]"}
+]}

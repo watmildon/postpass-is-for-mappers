@@ -76,6 +76,53 @@ class RefetchSelectionTest {
     }
 
     @Test
+    void laterFetchesGoToTheLayerHoldingTheResults() {
+        DataSet edit = new DataSet();
+        DataSet other = new DataSet();
+        DataSet locked = new DataSet();
+        Node inOther = node(10);
+        other.addPrimitive(inOther);
+        Node inLocked = node(11);
+        locked.addPrimitive(inLocked);
+        Node deleted = node(12);
+        edit.addPrimitive(deleted);
+        deleted.setDeleted(true);
+        List<PrimitiveId> results = List.of(new SimplePrimitiveId(10, OsmPrimitiveType.NODE),
+                new SimplePrimitiveId(11, OsmPrimitiveType.NODE), new SimplePrimitiveId(12, OsmPrimitiveType.NODE));
+        java.util.function.Predicate<DataSet> downloadable = ds -> ds != locked;
+
+        // The edit layer comes first but holds only a deleted result: the next layer with a result wins.
+        assertEquals(other, RefetchLauncher.layerHoldingResults(List.of(edit, locked, other), ds -> ds, downloadable, results));
+        // A layer that does not accept downloads is never chosen.
+        assertEquals(null, RefetchLauncher.layerHoldingResults(List.of(locked), ds -> ds, downloadable, results));
+        // The edit layer wins when it holds a result.
+        Node inEdit = node(10);
+        DataSet edit2 = new DataSet();
+        edit2.addPrimitive(inEdit);
+        assertEquals(edit2, RefetchLauncher.layerHoldingResults(List.of(edit2, other), ds -> ds, downloadable, results));
+    }
+
+    @Test
+    void failedOrEmptyFirstFetchMeansNoLayer() {
+        DataSet empty = new DataSet();
+        List<PrimitiveId> results = List.of(new SimplePrimitiveId(10, OsmPrimitiveType.NODE));
+        assertEquals(null, RefetchLauncher.layerHoldingResults(List.of(empty), ds -> ds, ds -> true, results));
+        assertEquals(null, RefetchLauncher.layerHoldingResults(List.<DataSet>of(), ds -> ds, ds -> true, results), "no layers at all");
+        assertEquals(null, RefetchLauncher.layerHoldingResults(java.util.Collections.singletonList((DataSet) null), ds -> ds, ds -> true, results));
+    }
+
+    @Test
+    void incompleteCopyOfAResultDoesNotCountAsHoldingIt() {
+        List<PrimitiveId> results = List.of(new SimplePrimitiveId(10, OsmPrimitiveType.NODE));
+        DataSet withIncomplete = new DataSet();
+        withIncomplete.addPrimitive(new Node(10)); // id only: incomplete, as an unloaded relation member is
+        DataSet withReal = new DataSet();
+        withReal.addPrimitive(node(10));
+        assertEquals(withReal, RefetchLauncher.layerHoldingResults(List.of(withIncomplete, withReal), ds -> ds, ds -> true, results));
+        assertEquals(null, RefetchLauncher.layerHoldingResults(List.of(withIncomplete), ds -> ds, ds -> true, results));
+    }
+
+    @Test
     void nothingPresentChangesNothing() {
         DataSet ds = new DataSet();
         Node other = node(5);

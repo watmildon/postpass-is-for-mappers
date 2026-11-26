@@ -35,6 +35,7 @@ import org.openstreetmap.josm.gui.widgets.UrlLabel;
 import org.openstreetmap.josm.plugins.postpass.query.PostpassQuery;
 import org.openstreetmap.josm.plugins.postpass.query.QueryText;
 import org.openstreetmap.josm.plugins.postpass.query.QueryValidation;
+import org.openstreetmap.josm.plugins.postpass.task.FetchPlan;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.GBC;
 import org.openstreetmap.josm.tools.ImageProvider;
@@ -55,6 +56,7 @@ public class PostpassDownloadSourcePanel extends AbstractDownloadSourcePanel<Pos
     private final UserQueryList queryList;
     private final JCheckBox referrers = new JCheckBox(tr("Download referrers"));
     private final JCheckBox fullRelations = new JCheckBox(tr("Download relation members"));
+    private final JCheckBox parentRelations = new JCheckBox(tr("Download parent relations"));
 
     /**
      * @param ds the download source this panel belongs to
@@ -98,12 +100,20 @@ public class PostpassDownloadSourcePanel extends AbstractDownloadSourcePanel<Pos
         innerPanel.add(scrollPane, BorderLayout.CENTER);
         innerPanel.add(arrowButton, BorderLayout.EAST);
 
-        referrers.setToolTipText(tr("Also download the ways and relations that use the objects found (one OSM API request per object)"));
+        referrers.setToolTipText(tr("<html>Also download the ways and relations that use the objects found (one OSM API request per object).<br>"
+                + "This includes their parent relations, so the Postpass parent lookup is then skipped.</html>"));
         fullRelations.setToolTipText(tr("Also download all members of relations found (boundaries and routes can be very large)"));
+        parentRelations.setToolTipText(tr("<html>Also download the relations (routes, multipolygons...) that contain the objects found,<br>"
+                + "without their members, so that splitting or deleting a way keeps them intact.<br>"
+                + "Parents of nodes and ways are looked up with one more Postpass query; parents of relations found<br>"
+                + "are asked from the OSM API, one request per relation, up to {0} relations.<br>"
+                + "Not needed with \"Download referrers\", which brings them anyway.</html>", FetchPlan.MAX_RELATION_REFERRERS));
         referrers.setSelected(Config.getPref().getBoolean(PostpassPreferences.PREF_REFERRERS, false));
         fullRelations.setSelected(Config.getPref().getBoolean(PostpassPreferences.PREF_FULL_RELATIONS, false));
+        parentRelations.setSelected(parentRelationsPreference());
 
         JPanel options = new JPanel(new FlowLayout(FlowLayout.LEFT, 8, 2));
+        options.add(parentRelations);
         options.add(referrers);
         options.add(fullRelations);
         options.add(new UrlLabel(PostpassPreferences.HELP_URL, tr("Postpass help")));
@@ -133,7 +143,8 @@ public class PostpassDownloadSourcePanel extends AbstractDownloadSourcePanel<Pos
         String sql = queryArea.getText();
         // Saved to the history once Postpass has answered without error (Overpass and Sophox do the same).
         Runnable onSuccess = () -> queryList.saveHistoricItem(sql);
-        return new PostpassQuery(sql, null, false, false, referrers.isSelected(), fullRelations.isSelected(), onSuccess);
+        return new PostpassQuery(sql, null, false, false, referrers.isSelected(), fullRelations.isSelected(),
+                parentRelations.isSelected(), onSuccess);
     }
 
     @Override
@@ -141,6 +152,12 @@ public class PostpassDownloadSourcePanel extends AbstractDownloadSourcePanel<Pos
         Config.getPref().put(PostpassPreferences.PREF_QUERY, queryArea.getText());
         Config.getPref().putBoolean(PostpassPreferences.PREF_REFERRERS, referrers.isSelected());
         Config.getPref().putBoolean(PostpassPreferences.PREF_FULL_RELATIONS, fullRelations.isSelected());
+        Config.getPref().putBoolean(PostpassPreferences.PREF_PARENT_RELATIONS, parentRelations.isSelected());
+    }
+
+    /** The remembered "Download parent relations" choice; on unless the user turned it off. */
+    static boolean parentRelationsPreference() {
+        return Config.getPref().getBoolean(PostpassPreferences.PREF_PARENT_RELATIONS, PostpassPreferences.DEFAULT_PARENT_RELATIONS);
     }
 
     @Override
@@ -148,6 +165,7 @@ public class PostpassDownloadSourcePanel extends AbstractDownloadSourcePanel<Pos
         queryArea.setText(initialQuery());
         referrers.setSelected(Config.getPref().getBoolean(PostpassPreferences.PREF_REFERRERS, false));
         fullRelations.setSelected(Config.getPref().getBoolean(PostpassPreferences.PREF_FULL_RELATIONS, false));
+        parentRelations.setSelected(parentRelationsPreference());
     }
 
     @Override

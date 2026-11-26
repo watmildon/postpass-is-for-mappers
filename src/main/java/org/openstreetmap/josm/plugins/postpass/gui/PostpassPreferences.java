@@ -40,6 +40,9 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
     public static final String PREF_REFERRERS = "postpass.refetch.referrers";
     /** The tab's "Download relation members" checkbox. */
     public static final String PREF_FULL_RELATIONS = "postpass.refetch.fullRelations";
+    /** The tab's "Download parent relations" checkbox (looked up through Postpass). */
+    public static final String PREF_PARENT_RELATIONS = "postpass.refetch.parentRelations";
+    public static final boolean DEFAULT_PARENT_RELATIONS = true;
     /** The last query in the tab; empty means show the default query. */
     public static final String PREF_QUERY = "postpass.query";
     /** Saved queries and history, in {@code UserQueryList} format. */
