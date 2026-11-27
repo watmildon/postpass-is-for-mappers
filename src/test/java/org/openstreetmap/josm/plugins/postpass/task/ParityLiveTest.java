@@ -56,6 +56,7 @@ import org.openstreetmap.josm.plugins.postpass.JsonSupport;
 import org.openstreetmap.josm.plugins.postpass.io.PostpassClient;
 import org.openstreetmap.josm.plugins.postpass.query.BboxPlaceholders;
 import org.openstreetmap.josm.plugins.postpass.query.PostpassQuery;
+import org.openstreetmap.josm.plugins.postpass.query.QueryValidation;
 import org.openstreetmap.josm.spi.preferences.Config;
 import org.openstreetmap.josm.tools.Logging;
 
@@ -142,11 +143,109 @@ class ParityLiveTest {
                 polygon, "WR", t -> t.containsKey("leisure"));
         q11.bounds = new Bounds(49.0152, 8.4021, 49.0164, 8.4037);
         q.add(q11);
+        if (OQL) {
+            return oqlQueries(q);
+        }
         return q;
+    }
+
+    /**
+     * {@code -Pparity.mode=oql}: the Postpass side runs the same Overpass query as the Overpass
+     * side, translated by the plugin (PLAN.md D17), instead of the hand-written SQL. The table
+     * sets used for classification become all three tables, and four queries are added:
+     * negation, a case-insensitive regex, a union of mixed types and a planet-wide query.
+     */
+    static final boolean OQL = "oql".equals(System.getProperty("parity.mode", "sql"));
+
+    private static List<ParityCompare.QueryDef> oqlQueries(List<ParityCompare.QueryDef> sqlDefs) {
+        Set<String> all = Set.of("point", "line", "polygon");
+        List<ParityCompare.QueryDef> q = new ArrayList<>();
+        for (ParityCompare.QueryDef d : sqlDefs) {
+            ParityCompare.QueryDef c = new ParityCompare.QueryDef(d.id, d.title, d.statement, null, all, d.typeLetters, d.filter);
+            c.bounds = d.bounds;
+            q.add(c);
+        }
+        q.add(new ParityCompare.QueryDef("Q12", "negation: service roads without a name, not driveways",
+                "  way[\"highway\"=\"service\"][!\"name\"][\"service\"!=\"driveway\"];", null, all, "W",
+                t -> "service".equals(t.get("highway")) && !t.containsKey("name") && !"driveway".equals(t.get("service"))));
+        q.add(new ParityCompare.QueryDef("Q13", "case-insensitive regex: names starting with kaiser",
+                "  nwr[\"name\"~\"^kaiser\",i];", null, all, "NWR",
+                t -> t.get("name") != null && t.get("name").toLowerCase(java.util.Locale.ROOT).startsWith("kaiser")));
+        q.add(new ParityCompare.QueryDef("Q14", "union of mixed types: cafe nodes, church ways, restriction relations",
+                "  node[\"amenity\"=\"cafe\"];\n  way[\"building\"=\"church\"];\n  relation[\"type\"=\"restriction\"];", null, all, "NWR",
+                t -> "cafe".equals(t.get("amenity")) || "church".equals(t.get("building")) || "restriction".equals(t.get("type"))));
+        ParityCompare.QueryDef q15 = new ParityCompare.QueryDef("Q15", "planet-wide (no bbox): everything named Kronenplatz",
+                "  nwr[\"name\"=\"Kronenplatz\"];", null, all, "NWR", t -> "Kronenplatz".equals(t.get("name")));
+        q15.planetWide = true;
+        q.add(q15);
+        return q;
+    }
+
+    /** The Overpass query both sides run in OQL mode: the wizard's, or without a bbox for a planet-wide query. */
+    static String overpassQuery(ParityCompare.QueryDef q) {
+        return q.planetWide ? "[out:xml][timeout:180];\n(\n" + q.statement + "\n);\n(._;>;);\nout meta;" : wizardQuery(q.statement);
     }
 
     static Bounds bounds(ParityCompare.QueryDef q) {
         return q.bounds != null ? q.bounds : BOUNDS;
+    }
+
+    /**
+     * {@code -Pparity.mode=area}: queries with {@code {{geocodeArea:...}}} (PLAN.md D18). Both sides
+     * run the same query text: the Overpass side as JOSM's Overpass download does (JOSM's own code
+     * expands the placeholder with Nominatim, {@link ParityOverpass#expandLikeJosm}, then
+     * {@code OverpassDownloadReader}), the plugin side through the real task with the real
+     * {@code NominatimGeocoder}.
+     */
+    static final boolean AREA = "area".equals(System.getProperty("parity.mode", "sql"));
+
+    /**
+     * One area query.
+     *
+     * @param def id, title, types and the tag filter (for the layer comparison)
+     * @param query the query both sides run, as a user would paste it
+     * @param idsQuery the same statements with {@code out ids;}, for the matched set on the Overpass side
+     * @param turboIdsQuery the ids query with the area written as Overpass Turbo expands it, or null
+     *        (for a way area: JOSM expands to {@code area(2400000000 + id)}, which Overpass 0.7.62 does not have)
+     */
+    record AreaDef(ParityCompare.QueryDef def, String query, String idsQuery, String turboIdsQuery) {
+    }
+
+    static List<AreaDef> areaQueries() {
+        Set<String> all = Set.of("point", "line", "polygon");
+        List<AreaDef> q = new ArrayList<>();
+        q.add(new AreaDef(new ParityCompare.QueryDef("A1", "the owner's Utah query, verbatim (Overpass Turbo wizard)", null, null, all, "NWR",
+                t -> "library".equals(t.get("amenity"))),
+                "[out:json][timeout:180];\n{{geocodeArea:\"Utah ,United States\"}}->.searchArea;\n// gather results\n(\n"
+                        + "nwr[\"amenity\"=library](area.searchArea);\n);\nout body;\n>;\nout skel qt;",
+                "[out:json][timeout:180];\n{{geocodeArea:\"Utah ,United States\"}}->.searchArea;\n(\nnwr[\"amenity\"=library](area.searchArea);\n);\n"
+                        + "out ids;", null));
+        q.add(new AreaDef(new ParityCompare.QueryDef("A2", "city area (JOSM wizard form): places of worship in Karlsruhe", null, null, all, "NWR",
+                t -> "place_of_worship".equals(t.get("amenity"))),
+                "[out:xml][timeout:90];\n{{geocodeArea:Karlsruhe}}->.searchArea;\n(\n  nwr[\"amenity\"=\"place_of_worship\"](area.searchArea);\n);\n"
+                        + "(._;>;);\nout meta;",
+                "[out:json][timeout:90];\n{{geocodeArea:Karlsruhe}}->.searchArea;\nnwr[\"amenity\"=\"place_of_worship\"](area.searchArea);\nout ids;",
+                null));
+        q.add(new AreaDef(new ParityCompare.QueryDef("A3", "ways crossing the border: rivers in Karlsruhe", null, null, all, "W",
+                t -> "river".equals(t.get("waterway"))),
+                "{{geocodeArea:Karlsruhe}}->.a;\nway[waterway=river](area.a);\nout body; >; out skel qt;",
+                "[out:json];{{geocodeArea:Karlsruhe}}->.a;\nway[waterway=river](area.a);\nout ids;", null));
+        q.add(new AreaDef(new ParityCompare.QueryDef("A4", "relations by members (not in the geometry tables): no-U-turn restrictions in Karlsruhe",
+                null, null, all, "R", t -> "restriction".equals(t.get("type")) && "no_u_turn".equals(t.get("restriction"))),
+                "// U-turn restrictions\n{{geocodeArea:Karlsruhe}};\nrel[type=restriction][restriction=no_u_turn](area);\nout;",
+                "[out:json];{{geocodeArea:Karlsruhe}};\nrel[type=restriction][restriction=no_u_turn](area);\nout ids;", null));
+        q.add(new AreaDef(new ParityCompare.QueryDef("A5", "a closed way as the area: footways and paths in the Schlossgarten", null, null, all, "W",
+                t -> "footway".equals(t.get("highway")) || "path".equals(t.get("highway"))),
+                "{{geocodeArea:Schlossgarten, Karlsruhe}}->.p;\nway[highway~\"^(footway|path)$\"](area.p);\nout geom;",
+                "[out:json];{{geocodeArea:Schlossgarten, Karlsruhe}}->.p;\nway[highway~\"^(footway|path)$\"](area.p);\nout ids;",
+                "[out:json];area(id:2408023823,8023823)->.p;\nway[highway~\"^(footway|path)$\"](area.p);\nout ids;"));
+        q.add(new AreaDef(new ParityCompare.QueryDef("A6", "two areas and a tag union: Karlsruhe and Ettlingen", null, null, all, "NWR",
+                t -> "library".equals(t.get("amenity")) || "park".equals(t.get("leisure")) && t.containsKey("name")),
+                "{{geocodeArea:Karlsruhe}}->.k;\n{{geocodeArea:Ettlingen}}->.e;\n(\n  nwr[amenity=library](area.k);\n  nwr[amenity=library](area.e);\n"
+                        + "  way[leisure=park][name](area.e);\n);\nout;",
+                "[out:json];{{geocodeArea:Karlsruhe}}->.k;\n{{geocodeArea:Ettlingen}}->.e;\n(nwr[amenity=library](area.k);nwr[amenity=library](area.e);"
+                        + "way[leisure=park][name](area.e););\nout ids;", null));
+        return q;
     }
 
     /** The query JOSM's Overpass wizard writes, with the {@code {{bbox}}} that OverpassDownloadReader fills in. */
@@ -222,24 +321,38 @@ class ParityLiveTest {
         DataSet layer;
         String confirmQuestion;
         String error;
+        /** Whether this run already downloaded relation members (the default since D17). */
+        boolean full;
+        /** Wall time of task.run(): area lookup, query, parent lookup, and finish() (not the OSM API download). */
+        long taskMillis;
     }
 
     /** The real pipeline with default preferences: PostpassQueryTask.run() (realRun + finish -> RefetchLauncher.submit). */
     private static PostpassRun runPostpass(ParityCompare.QueryDef q) throws Exception {
+        return runPostpass(q, OQL ? overpassQuery(q) : q.sql, bounds(q), PostpassQueryTask.NO_GEOCODER);
+    }
+
+    /** The real pipeline for a query text, with the given geocoder (the real one for area queries). */
+    private static PostpassRun runPostpass(ParityCompare.QueryDef q, String text, Bounds area,
+            java.util.function.Supplier<org.openstreetmap.josm.plugins.postpass.geocode.Geocoder> geocoders) throws Exception {
         PostpassRun run = new PostpassRun();
         boolean referrers = Config.getPref().getBoolean(org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences.PREF_REFERRERS, false);
-        boolean full = Config.getPref().getBoolean(org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences.PREF_FULL_RELATIONS, false);
+        boolean full = Config.getPref().getBoolean(org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences.PREF_FULL_RELATIONS,
+                org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences.DEFAULT_FULL_RELATIONS);
         boolean parents = Config.getPref().getBoolean(org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences.PREF_PARENT_RELATIONS,
                 org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences.DEFAULT_PARENT_RELATIONS);
-        PostpassQuery query = new PostpassQuery(q.sql, bounds(q), true, false, referrers, full, parents, null);
-        PostpassQueryTask task = new PostpassQueryTask(query, NullProgressMonitor.INSTANCE,
-                () -> PostpassQueryTask.clientRunner(devClient()),
+        run.full = full;
+        PostpassQuery query = new PostpassQuery(text, area, true, false, referrers, full, parents, null);
+        java.util.function.Supplier<PostpassQueryTask.Runner> runners = () -> PostpassQueryTask.clientRunner(devClient());
+        PostpassQueryTask task = new PostpassQueryTask(query, NullProgressMonitor.INSTANCE, runners, runners,
                 question -> {
                     run.confirmQuestion = question; // the user would be asked; this run answers yes
                     return true;
-                });
+                }, geocoders);
         run.task = task;
+        long t0 = System.nanoTime();
         task.run(); // not on the EDT: realRun here, finish() on the EDT, which calls RefetchLauncher.submit
+        run.taskMillis = (System.nanoTime() - t0) / 1_000_000;
         drain();
         if (task.getError() != null) {
             run.error = task.getError().getClass().getSimpleName() + ": " + task.getError().getMessage();
@@ -372,6 +485,10 @@ class ParityLiveTest {
         Path out = outDir();
         ParityOverpass overpass = new ParityOverpass();
         overpass.healthCheck();
+        if (AREA) {
+            areaParity(overpass, out);
+            return;
+        }
         List<JsonObject> summaries = new ArrayList<>();
         StringBuilder md = new StringBuilder();
         md.append("# Overpass vs Postpass parity (harness summary)\n\n");
@@ -383,13 +500,19 @@ class ParityLiveTest {
                 continue;
             }
             JsonObjectBuilder jo = JsonSupport.JSON.createObjectBuilder();
-            jo.add("id", q.id).add("title", q.title).add("bbox_swne", overpassBbox(bounds(q)))
-                    .add("overpass_query", wizardQuery(q.statement)).add("postpass_sql", q.sql);
+            jo.add("id", q.id).add("title", q.title).add("bbox_swne", q.planetWide ? "none (planet-wide)" : overpassBbox(bounds(q)))
+                    .add("mode", OQL ? "oql" : "sql").add("overpass_query", overpassQuery(q));
+            if (OQL) {
+                jo.add("postpass_translated_sql", QueryValidation.sqlWithPlaceholders(overpassQuery(q)));
+            } else {
+                jo.add("postpass_sql", q.sql);
+            }
             int postpassBefore = POSTPASS_REQUESTS.get();
             try {
                 // Overpass
-                ParityOverpass.Ids matched = overpass.matchedIds(overpassBbox(bounds(q)), q.statement);
-                DataSet o = overpass.dataset(bounds(q), wizardQuery(q.statement));
+                ParityOverpass.Ids matched = q.planetWide ? overpass.matchedIdsPlanetWide(q.statement)
+                        : overpass.matchedIds(overpassBbox(bounds(q)), q.statement);
+                DataSet o = overpass.dataset(bounds(q), overpassQuery(q));
                 jo.add("overpass_endpoint", overpass.lastLabel()).add("overpass_timestamp", String.valueOf(matched.timestamp));
                 // Postpass, default preferences
                 PostpassRun run = runPostpass(q);
@@ -420,7 +543,8 @@ class ParityLiveTest {
                 DataSet full = null;
                 List<String> fullSteps = new ArrayList<>();
                 boolean hasRelations = results.stream().anyMatch(k -> k.charAt(0) == 'r');
-                if (hasRelations) {
+                // With "Download relation members" already on (the default since D17) the variant is the default run.
+                if (hasRelations && !run.full) {
                     full = runFullVariant(q, run, fullSteps);
                 }
 
@@ -442,7 +566,7 @@ class ParityLiveTest {
                 in.postpassResults = results;
                 in.postpassParents = parents;
                 in.postpassTime = ppTime == null ? null : Instant.parse(ppTime);
-                in.complete = full;
+                in.complete = run.full ? run.layer : full;
                 in.diag = diag;
                 ParityCompare.Report rep = ParityCompare.compare(in);
                 jo.add("default", report(rep, in));
@@ -502,6 +626,225 @@ class ParityLiveTest {
                 .add("endpoint_events", strings(overpass.events())).add("postpass_requests", POSTPASS_REQUESTS.get())
                 .add("queries", arr).build(), out.resolve("results.json"));
         assertNoSecretIn(out);
+    }
+
+    // ------------------------------------------------------------------ area mode
+
+    /** Pause between Nominatim requests (JOSM's own expansion does not throttle; the usage policy allows one per second). */
+    private static void nominatimPause() throws InterruptedException {
+        Thread.sleep(1100);
+    }
+
+    private void areaParity(ParityOverpass overpass, Path out) throws Exception {
+        List<JsonObject> summaries = new ArrayList<>();
+        StringBuilder md = new StringBuilder("# Overpass vs Postpass parity, area queries (harness summary)\n\n");
+        String only = System.getProperty("parity.only", "");
+        Map<String, String> expandedCache = new HashMap<>();
+        for (AreaDef a : areaQueries()) {
+            ParityCompare.QueryDef q = a.def();
+            if (!only.isBlank() && !List.of(only.split(",")).contains(q.id)) {
+                continue;
+            }
+            JsonObjectBuilder jo = JsonSupport.JSON.createObjectBuilder().add("id", q.id).add("title", q.title).add("mode", "area")
+                    .add("query", a.query());
+            int postpassBefore = POSTPASS_REQUESTS.get();
+            try {
+                // Overpass side, as JOSM's Overpass download: JOSM's expansion, then OverpassDownloadReader
+                String expanded = expandedCache.get(a.query());
+                if (expanded == null) {
+                    nominatimPause();
+                    // OverpassDownloadSource runs fixQuery on the text first (out body/skel become out meta)
+                    expanded = ParityOverpass.expandLikeJosm(org.openstreetmap.josm.io.OverpassDownloadReader.fixQuery(a.query()));
+                    nominatimPause();
+                    expandedCache.put(a.query(), expanded);
+                }
+                String expandedIds = expandIds(a.idsQuery(), a.query(), expanded);
+                jo.add("josm_expanded_query", expanded).add("josm_expanded_ids_query", expandedIds);
+                ParityOverpass.Ids matched = overpass.matchedIdsExpanded(expandedIds);
+                DataSet o = overpass.dataset(BOUNDS, expanded);
+                jo.add("overpass_endpoint", overpass.lastLabel()).add("overpass_timestamp", String.valueOf(matched.timestamp))
+                        .add("overpass_matched_josm", matched.keys.size());
+                Set<String> turbo = null;
+                if (a.turboIdsQuery() != null) {
+                    turbo = overpass.matchedIdsExpanded(a.turboIdsQuery()).keys;
+                    jo.add("overpass_matched_turbo_form", turbo.size()).add("turbo_ids_query", a.turboIdsQuery());
+                }
+                // Plugin side: the real task with the real geocoder
+                PostpassRun run = runPostpass(q, a.query(), null, org.openstreetmap.josm.plugins.postpass.geocode.NominatimGeocoder::new);
+                String sql = QueryValidation.sqlWithPlaceholders(a.query(), org.openstreetmap.josm.plugins.postpass.geocode.AreaLookup::cached);
+                jo.add("postpass_translated_sql", sql).add("task_millis", run.taskMillis);
+                if (run.error != null || run.layer == null) {
+                    jo.add("error", "Postpass run: " + (run.error != null ? run.error : "no layer holds the results"));
+                    md.append("## ").append(q.id).append(' ').append(q.title).append("\n\nFAILED: ").append(run.error).append("\n\n");
+                    JsonObject failed = jo.add("postpass_requests", POSTPASS_REQUESTS.get() - postpassBefore).build();
+                    summaries.add(failed);
+                    writeJson(failed, out.resolve(q.id + ".json"));
+                    continue;
+                }
+                Set<String> results = new LinkedHashSet<>();
+                for (PrimitiveId id : run.task.getResult().getIds()) {
+                    results.add(ParityCompare.key(id));
+                }
+                Set<String> parents = new LinkedHashSet<>();
+                for (PrimitiveId id : run.task.getParents()) {
+                    parents.add(ParityCompare.key(id));
+                }
+                Set<String> reference = turbo != null ? turbo : matched.keys;
+                Set<String> onlyO = new LinkedHashSet<>(reference);
+                onlyO.removeAll(results);
+                Set<String> onlyP = new LinkedHashSet<>(results);
+                onlyP.removeAll(reference);
+                List<String> names = QueryValidation.areaNames(a.query());
+                List<org.openstreetmap.josm.plugins.postpass.overpass.OverpassQl.Area> areas = new ArrayList<>();
+                for (String n : names) {
+                    areas.add(org.openstreetmap.josm.plugins.postpass.geocode.AreaLookup.cached(n));
+                }
+                Set<String> differing = new LinkedHashSet<>(onlyO);
+                differing.addAll(onlyP);
+                JsonArrayBuilder diag = JsonSupport.JSON.createArrayBuilder();
+                if (!differing.isEmpty()) {
+                    for (String row : areaDiag(differing, areas)) {
+                        diag.add(row);
+                    }
+                }
+                jo.add("areas", strings(names.stream().map(n -> n + " = " + org.openstreetmap.josm.plugins.postpass.geocode.AreaLookup.cached(n))
+                        .collect(java.util.stream.Collectors.toList())))
+                        .add("postpass_timestamp", String.valueOf(run.task.getResult().getTimestamp()))
+                        .add("compared_with", turbo != null ? "Overpass with the area as Overpass Turbo writes it" : "Overpass as JOSM sends it")
+                        .add("matched_overpass", reference.size()).add("matched_postpass", results.size())
+                        .add("only_overpass", strings(new ArrayList<>(onlyO))).add("only_postpass", strings(new ArrayList<>(onlyP)))
+                        .add("diag", diag)
+                        .add("parent_status", String.valueOf(run.task.getParentStatus())).add("plan", strings(run.planSteps))
+                        .add("confirm_question", String.valueOf(run.confirmQuestion));
+                // the layers, object by object (the bbox-based cause labels do not apply; the area diag above explains matches)
+                ParityCompare.Inputs in = new ParityCompare.Inputs();
+                in.query = q;
+                in.bounds = areas.isEmpty() || areas.get(0) == null ? BOUNDS : new Bounds(areas.get(0).south(), areas.get(0).west(),
+                        areas.get(0).north(), areas.get(0).east());
+                in.overpass = o;
+                in.overpassMatched = matched.keys;
+                in.overpassTime = matched.timestamp == null ? null : Instant.parse(matched.timestamp);
+                in.postpass = run.layer;
+                in.postpassResults = results;
+                in.postpassParents = parents;
+                in.postpassTime = run.task.getResult().getTimestamp() == null ? null : Instant.parse(run.task.getResult().getTimestamp());
+                in.complete = run.layer;
+                ParityCompare.Report rep = ParityCompare.compare(in);
+                jo.add("layer", JsonSupport.JSON.createObjectBuilder()
+                        .add("overpass_counts", counts(rep.overpassCounts)).add("postpass_counts", counts(rep.postpassCounts))
+                        .add("shared_identical", rep.sharedSame)
+                        .add("layer_overpass_only", intMap(rep.causeCounts(rep.layerDiffs, "overpass-only")))
+                        .add("layer_postpass_only", intMap(rep.causeCounts(rep.layerDiffs, "postpass-only")))
+                        .add("layer_both_present", intMap(rep.causeCounts(rep.layerDiffs, "both")))
+                        .add("layer_diffs", layerDiffs(rep, in)));
+                write(o, out.resolve("data/" + q.id + "-overpass.osm"));
+                write(run.layer, out.resolve("data/" + q.id + "-postpass.osm"));
+                md.append("## ").append(q.id).append(' ').append(q.title).append("\n\n")
+                        .append("Matched: Overpass ").append(reference.size()).append(turbo != null ? " (Turbo form; JOSM form " + matched.keys.size()
+                                + ")" : "").append(", Postpass ").append(results.size()).append("; only Overpass ").append(onlyO)
+                        .append(", only Postpass ").append(onlyP).append(". Task ").append(run.taskMillis).append(" ms.\n\n");
+            } catch (IOException e) {
+                jo.add("error", e.getClass().getSimpleName() + ": " + e.getMessage());
+                md.append("## ").append(q.id).append("\n\nFAILED: ").append(e.getMessage()).append("\n\n");
+            }
+            jo.add("postpass_requests", POSTPASS_REQUESTS.get() - postpassBefore);
+            JsonObject result = jo.build();
+            summaries.add(result);
+            writeJson(result, out.resolve(q.id + ".json"));
+        }
+        md.append("## Endpoint events\n\n");
+        for (String e : overpass.events()) {
+            md.append("- ").append(e).append('\n');
+        }
+        md.append("\nPostpass requests in total: ").append(POSTPASS_REQUESTS.get()).append('\n');
+        Files.writeString(out.resolve("summary.md"), md.toString(), StandardCharsets.UTF_8);
+        JsonArrayBuilder arr = JsonSupport.JSON.createArrayBuilder();
+        summaries.forEach(arr::add);
+        writeJson(JsonSupport.JSON.createObjectBuilder().add("endpoint_events", strings(overpass.events()))
+                .add("postpass_requests", POSTPASS_REQUESTS.get()).add("queries", arr).build(), out.resolve("results.json"));
+        assertNoSecretIn(out);
+    }
+
+    /**
+     * The ids query with each {@code {{geocodeArea:...}}} replaced by what JOSM put for it in the
+     * full query (the placeholders appear in the same order in both), so no second Nominatim request is needed.
+     */
+    private static String expandIds(String idsQuery, String query, String expanded) throws IOException {
+        java.util.regex.Pattern ph = java.util.regex.Pattern.compile("\\{\\{geocodeArea:[^}]+\\}\\}");
+        java.util.regex.Matcher inQuery = ph.matcher(query);
+        String result = idsQuery;
+        // JOSM's expansion is area(N); take them from the expanded query in order
+        java.util.regex.Matcher area = java.util.regex.Pattern.compile("area\\(\\d+\\)").matcher(expanded);
+        while (inQuery.find()) {
+            if (!area.find()) {
+                throw new IOException("the expanded query has fewer areas than placeholders");
+            }
+            result = result.replace(inQuery.group(), area.group());
+        }
+        return result;
+    }
+
+    private static JsonArrayBuilder layerDiffs(ParityCompare.Report rep, ParityCompare.Inputs in) {
+        JsonArrayBuilder a = JsonSupport.JSON.createArrayBuilder();
+        int n = 0;
+        for (ParityCompare.Diff d : rep.layerDiffs) {
+            if (n++ >= 200) {
+                break;
+            }
+            a.add(diff(d, in));
+        }
+        return a;
+    }
+
+    /**
+     * Where Postpass holds each differing object and how it lies relative to each area: in or on
+     * the border (ST_Intersects), interiors intersecting (the way rule), distance to the border.
+     * One request per area; strictly sequential. Not part of the plugin.
+     */
+    private static List<String> areaDiag(Set<String> keys, List<org.openstreetmap.josm.plugins.postpass.overpass.OverpassQl.Area> areas)
+            throws IOException {
+        List<String> rows = new ArrayList<>();
+        List<String> n = new ArrayList<>();
+        List<String> w = new ArrayList<>();
+        List<String> r = new ArrayList<>();
+        for (String k : keys) {
+            (k.charAt(0) == 'n' ? n : k.charAt(0) == 'w' ? w : r).add(k.substring(1));
+        }
+        for (org.openstreetmap.josm.plugins.postpass.overpass.OverpassQl.Area a : areas) {
+            if (a == null) {
+                continue;
+            }
+            String cte = "WITH a AS MATERIALIZED (SELECT geom FROM postpass_polygon WHERE osm_type = '" + a.type() + "' AND osm_id = " + a.id() + ")\n";
+            List<String> b = new ArrayList<>();
+            String cols = "'" + a.type() + a.id() + "' AS area, x.osm_type::text AS osm_type, x.osm_id::bigint AS osm_id, x.tags::text AS tags";
+            if (!n.isEmpty()) {
+                b.add("SELECT 'point' AS tbl, " + cols + ", ST_Intersects(a.geom, x.geom) AS in_or_border, NULL::boolean AS interior, "
+                        + "round(ST_Distance(x.geom::geography, ST_Boundary(a.geom)::geography)::numeric, 2) AS border_m FROM postpass_point AS x, a "
+                        + "WHERE x.osm_type = 'N' AND x.osm_id IN (" + String.join(",", n) + ")");
+            }
+            String wr = typeFilter(w, r);
+            if (wr != null) {
+                b.add("SELECT 'line', " + cols + ", ST_Intersects(a.geom, x.geom), ST_Relate(a.geom, x.geom, 'T********'), "
+                        + "round(ST_Distance(x.geom::geography, ST_Boundary(a.geom)::geography)::numeric, 2) FROM postpass_line AS x, a WHERE " + wr);
+                b.add("SELECT 'polygon', " + cols + ", ST_Intersects(a.geom, ST_Boundary(x.geom)), ST_Relate(a.geom, ST_Boundary(x.geom), "
+                        + "'T********'), round(ST_Distance(ST_Boundary(x.geom)::geography, ST_Boundary(a.geom)::geography)::numeric, 2) "
+                        + "FROM postpass_polygon AS x, a WHERE " + wr);
+            }
+            if (!r.isEmpty()) {
+                b.add("SELECT 'rels', '" + a.type() + a.id() + "', 'R', id::bigint, tags::text || ' members=' || members::text, NULL, NULL, NULL "
+                        + "FROM planet_osm_rels WHERE id IN (" + String.join(",", r) + ")");
+            }
+            if (b.isEmpty()) {
+                continue;
+            }
+            String body = devClient().interpreter(cte + String.join("\nUNION ALL\n", b));
+            try (JsonReader jr = JsonSupport.JSON.createReader(new StringReader(body))) {
+                for (JsonValue v : jr.readObject().getJsonArray("result")) {
+                    rows.add(v.toString());
+                }
+            }
+        }
+        return rows;
     }
 
     private static ParityCompare.Inputs withLayer(ParityCompare.Inputs in, DataSet layer) {

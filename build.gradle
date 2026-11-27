@@ -98,6 +98,9 @@ tasks.register('liveParity', Test) {
     systemProperty 'parity.out', project.findProperty('parity.out') ?: layout.buildDirectory.dir('parity').get().asFile.path
     // Optional: a comma-separated list of query ids (Q01,...) to run only those.
     systemProperty 'parity.only', project.findProperty('parity.only') ?: ''
+    // Optional: oql to have the plugin translate the Overpass query itself instead of using the hand-written SQL;
+    // area to run the {{geocodeArea:...}} queries (PLAN.md 9.6), which also ask Nominatim.
+    systemProperty 'parity.mode', project.findProperty('parity.mode') ?: 'sql'
     outputs.upToDateWhen { false }
     testLogging {
         events 'failed'

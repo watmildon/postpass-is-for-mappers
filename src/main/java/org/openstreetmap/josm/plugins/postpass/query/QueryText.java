@@ -28,6 +28,16 @@ public final class QueryText {
             + "WHERE tags ? 'fixme'\n"
             + "  AND geom && {{bbox}}";
 
+    /**
+     * The query the editor starts with: the same request as {@link #DEFAULT_QUERY}, in Overpass QL,
+     * in the form JOSM's Overpass wizard writes. {@link #DEFAULT_QUERY} stays as the SQL example.
+     */
+    public static final String DEFAULT_OVERPASS_QUERY = "// Objects with a fixme tag in the selected area\n"
+            + "[out:xml][timeout:90][bbox:{{bbox}}];\n"
+            + "nwr[\"fixme\"];\n"
+            + "(._;>;);\n"
+            + "out meta;";
+
     /** Longest label taken from the SQL itself, when the query has no comment line. */
     static final int LABEL_LENGTH = 40;
     /** Longest label taken from a comment line. */
@@ -61,6 +71,27 @@ public final class QueryText {
         }
         int end = headerEnd(sql);
         return end < 0 ? sql : sql.substring(end);
+    }
+
+    /**
+     * The query with a Turbo or Ultra header replaced by spaces, its line breaks kept: what
+     * follows the header stays at the line and column the user sees in the editor, so error
+     * positions (Overpass QL) are right.
+     */
+    public static String blankHeader(String sql) {
+        if (sql == null) {
+            return "";
+        }
+        int end = headerEnd(sql);
+        if (end < 0) {
+            return sql;
+        }
+        StringBuilder sb = new StringBuilder(sql.length());
+        for (int i = 0; i < end; i++) {
+            char c = sql.charAt(i);
+            sb.append(c == '\n' || c == '\r' ? c : ' ');
+        }
+        return sb.append(sql, end, sql.length()).toString();
     }
 
     /**

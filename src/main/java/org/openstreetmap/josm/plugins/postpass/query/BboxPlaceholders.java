@@ -65,10 +65,19 @@ public final class BboxPlaceholders {
         return "bbox".equals(name) || LETTERS.matcher(name).matches();
     }
 
+    /**
+     * The SQL for a box, exactly what {@code {{bbox}}} becomes for that area:
+     * {@code ST_SetSRID(ST_MakeBox2D(ST_MakePoint(W,S),ST_MakePoint(E,N)),4326)}, numbers as in
+     * {@link #coord}. The caller checks the antimeridian.
+     */
+    public static String box(Bounds b) {
+        return "ST_SetSRID(ST_MakeBox2D(ST_MakePoint(" + west(b) + ',' + south(b) + "),ST_MakePoint("
+                + east(b) + ',' + north(b) + ")),4326)";
+    }
+
     private static String value(String name, Bounds b) {
         if ("bbox".equals(name)) {
-            return "ST_SetSRID(ST_MakeBox2D(ST_MakePoint(" + west(b) + ',' + south(b) + "),ST_MakePoint("
-                    + east(b) + ',' + north(b) + ")),4326)";
+            return box(b);
         }
         StringBuilder sb = new StringBuilder();
         for (char c : name.toCharArray()) {

@@ -64,6 +64,10 @@ final class ParityCompare {
         final Predicate<Map<String, String>> filter;
         /** The download area; null means the experiment's main bbox. */
         Bounds bounds;
+        /** True for a query without any bbox (planet-wide); Overpass then runs without [bbox:...]. */
+        boolean planetWide;
+        /** The types as given to the constructor ({@code "NWR"}), to copy a definition. */
+        final String typeLetters;
 
         QueryDef(String id, String title, String statement, String sql, Set<String> tables, String types,
                 Predicate<Map<String, String>> filter) {
@@ -78,6 +82,7 @@ final class ParityCompare {
             }
             this.types = t;
             this.filter = filter;
+            this.typeLetters = types;
         }
     }
 

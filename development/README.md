@@ -9,6 +9,8 @@ Notes for working on the plugin. The user-facing documentation is the top-level
 |---|---|
 | `src/main/java/.../postpass/PostpassPlugin.java` | Entry point: registers the download source and the preferences tab. Not `Destroyable`, so removal needs a restart. |
 | `.../postpass/query/` | Pure query preparation, no Swing or network: `QueryText` (header and trailing `;` clean-up, labels, the default query), `SqlScanner` (quotes, dollar quotes and comments), `BboxPlaceholders`, `IdQuery` (the id wrapper), `QueryValidation` (the checks behind `checkDownload`), `PostpassQuery` (one request), `ParentQuery` (the parent-relation lookup: the only SQL that assumes the osm2pgsql schema). |
+| `.../postpass/overpass/` | The Overpass QL subset, pure: `Lexer` (tokens, comments, Overpass's double unescaping), `Parser` (the subset's grammar; everything else refused with line and column), `Ast`, `Translator` (which statements are printed, and the SQL per object type), `RegexConverter` (glibc POSIX regex to PostgreSQL), `Sql` (literals), `OverpassQl` (the entry point). `query/QueryLanguage` decides between SQL and Overpass QL. |
+| `.../postpass/geocode/` | `{{geocodeArea:...}}` (PLAN.md D18): `Geocoder` (name to way or relation), `NominatimGeocoder` (JOSM's `NameFinder` URL and parser, JOSM's `HttpClient`, JOSM's choice of result, one request per second, cancellable), `AreaLookup` (one geocode per name, one Postpass request for the polygons' boxes, the session cache, `cached` for Show SQL), `AreaLookupException`. The only package that uses the network besides `io/`. |
 | `.../postpass/io/` | `PostpassClient` (the POST to `interpreter`, error mapping, cancel), `PostpassException`, `IdResultReader` (streaming parse of the `geojson=false` answer). |
 | `.../postpass/task/` | `PostpassQueryTask` (the `PleaseWaitRunnable`), `RefetchLimits` (proceed, confirm, refuse, empty as a pure function), `FetchPlan` (which ids are fetched with which flags), `RefetchLauncher` (queues JOSM's `DownloadPrimitivesWithReferrersTask`, selects and zooms). |
 | `.../postpass/gui/` | `PostpassDownloadSource` and `PostpassDownloadSourcePanel` (the Download-dialog tab), `PostpassPreferences` (the preferences tab and every preference key). |
@@ -56,6 +58,20 @@ Tests initialise just enough of JOSM through `JosmTestSetup`. Register it with
 `@RegisterExtension static JosmTestSetup josm = new JosmTestSetup();` in any test that touches
 JOSM preferences, projections or HTTP.
 
+`{{geocodeArea:...}}`: the translation is tested with a fake resolver (`AreaTranslationTest`),
+`NominatimGeocoder` against `FakeServer` set as JOSM's `nominatim-url` preference, and the task
+with a fake `Geocoder` (the package-private constructor with a geocoder supplier; the other test
+constructors get one that always fails, so no test can reach Nominatim by accident).
+
+The live parity experiment (`ParityLiveTest`, tag `live`, not part of `test` or `build`) compares
+the plugin with Overpass: `./gradlew liveParity -Pparity.out=<dir>` with `-Pparity.mode=sql`
+(hand-written SQL), `oql` (the plugin's translation of box queries) or `area` (queries with
+`{{geocodeArea:...}}`: the Overpass side as JOSM's Overpass tab runs it, with JOSM's own
+`fixQuery` and placeholder expansion, the plugin side through the real task and the real
+`NominatimGeocoder`); `-Pparity.only=A1,A3` runs only some queries. It needs the owner's private
+Overpass instance (see `ParityOverpass`; its address is never written anywhere) and makes a few
+Nominatim requests, at most one per second.
+
 `PostpassQueryTask.realRun()` is tested headless through a package-private constructor that takes
 a progress monitor and a stand-in for the network part. `finish()` shows dialogs and
 notifications, and the Download-dialog tab and the preferences tab need a running JOSM; those are
@@ -63,10 +79,20 @@ in the manual checklist.
 
 ## How a download runs
 
-1. The tab's `checkDownload` runs `QueryValidation.problem` on the EDT.
+1. The tab's `checkDownload` runs `QueryValidation.problem` on the EDT. For a query in Overpass QL
+   (`QueryLanguage.detect`) that translates it first (`OverpassQl.translate`, leaving
+   `{{bbox}}` in the SQL); a translation error is shown like any other problem, before anything
+   is sent. Areas of `{{geocodeArea:...}}` are not looked up here: the check translates with the
+   areas left open (`?` in the SQL, `Translation.complete()` false), so it never touches the
+   network. Everything after this step sees only SQL.
 2. `PostpassDownloadSource.doDownload` submits a `PostpassQueryTask` to `MainApplication.worker`
    (one thread, so Postpass requests are never parallel).
-3. `realRun` (worker thread) prepares the SQL, wraps it with `IdQuery`, sends it with a new
+3. `realRun` (worker thread) first looks up the areas of `{{geocodeArea:...}}`, if the query has
+   any (`QueryValidation.areaNames`): `AreaLookup` asks the task's `Geocoder` (Nominatim, once
+   per name per session) and sends one Postpass request (through the task's runner, so Cancel
+   reaches it) for the polygons' bounding boxes; a name without a polygon in Postpass is an
+   `AreaLookupException`, shown as "Area lookup failed". Then it prepares the SQL with those areas
+   (`PostpassQuery.preparedSql(Function)`; SQL with an open area is never sent), wraps it with `IdQuery`, sends it with a new
    `PostpassClient` (one per request: a cancelled client refuses further requests), and reads the
    ids. It applies the limits (`RefetchLimits`); above the confirmation threshold it asks the user
    on the EDT with `GuiHelper.runInEDTAndWaitAndReturn` while the worker waits (the EDT itself is
@@ -91,7 +117,7 @@ in the manual checklist.
 4. `finish` (EDT) shows the error, the limit dialogs and notifications, saves the history item
    and calls `RefetchLauncher.submit`. `FetchPlan` (pure, tested) decides the OSM API steps:
    first a `DownloadPrimitivesWithReferrersTask` with the results (and the parents, when
-   "Download relation members" is off); then, if needed, a `DownloadPrimitivesTask` for the
+   "Download relation members" is off; it is on by default); then, if needed, a `DownloadPrimitivesTask` for the
    parents without members, and a `DownloadReferrersTask` for up to 50 result relations, whose
    parents Postpass cannot look up. After the first fetch, a follow-up on the EDT finds the layer
    that really holds the results (`layerHoldingResults`, pure), selects (and zooms to) the
@@ -163,6 +189,45 @@ test edits.
 6. **Preferences.** Changing the server URL takes effect on the next run; **Reset to default**
    works; both timeouts and the two limits are used.
 7. **Icons** are sharp at 100% and 200% scaling (tab, preferences, plugin list).
+8. **Overpass QL.**
+   * a fresh profile shows "Download relation members" ticked; unticking it is remembered
+   * the label beside the editor reads "Query (SQL or Overpass QL):"
+   * paste the query JOSM's own Overpass wizard writes for `amenity=cafe` (with
+     `[bbox:{{bbox}}]`, `(._;>;);` and `out meta;`) and download: a layer named
+     "Postpass: nwr["amenity"="cafe"]" (or the first `//` comment of the query) with the cafes,
+     the ways complete; compare with the Overpass tab's result for the same area
+   * **Show SQL** shows the translated SQL (with `{{bbox}}`) for Overpass QL and the cleaned-up
+     SQL for SQL; for a query that cannot be translated it shows the same error as Download
+   * each of these shows an error naming line and column, and nothing is sent:
+     `area[name="Karlsruhe"];`, `node(around:100,49,8.4)[shop];`, `node({{bbox}});`,
+     `node[shop]({{geocodeArea:Karlsruhe}});`, `node[shop]({{bbox}}); out count;`
+   * `node[amenity=cafe]; out;` without a selected area runs planet-wide (expect a few seconds),
+     `node[amenity=cafe]({{bbox}}); out;` without an area says "Select a download area first."
+   * the history item is the Overpass QL as typed, and loads back into the editor unchanged
+   * the SQL path is unchanged: the README's SQL examples still run (the default query is now Overpass QL)
+9. **Areas (`{{geocodeArea:...}}`).**
+   * paste the README's Utah query from Overpass Turbo with no area selected on the map: Download
+     is accepted; the progress window shows "Looking up ... with Nominatim", then "Looking up the
+     areas in Postpass", then the usual text; the libraries arrive (about 140 objects; compare
+     with Overpass Turbo); the layer is named "Postpass: gather results"
+   * **Show SQL** before the first download shows `osm_id = ?` and `?bbox of area 1?` and a note
+     that the area is looked up on Download; after the download it shows relation 161993 and its
+     box; Show SQL never shows a progress window or waits for the network
+   * running the same query again makes no Nominatim request (JOSM's log shows the
+     `nominatim.openstreetmap.org` request only once per name)
+   * JOSM's wizard form (`amenity=library in Salt Lake City` in the Overpass tab's wizard, then
+     copy the query) runs unchanged
+   * a park as the area (`{{geocodeArea:Schlossgarten, Karlsruhe}}->.p; way[highway](area.p);`)
+     finds the paths in the park (JOSM's own Overpass tab finds nothing here; see the README)
+   * errors, each a dialog titled "Area lookup failed" and nothing else sent:
+     `{{geocodeArea:Qwxzq Nowhere}}->.a; node[shop](area.a);` (nothing found); a name that only
+     a node matches (for example a mountain peak); a street name (no area in Postpass); with
+     JOSM's Nominatim URL set to an unreachable host (advanced preference `nominatim-url`), the
+     message says Nominatim could not be reached; reset the preference afterwards
+   * Cancel while "Looking up ... with Nominatim" shows returns at once, no dialog, no history item
+   * `{{geocodeArea:Karlsruhe}}->.a; node[shop](area.a)({{bbox}});` and the same under
+     `[bbox:{{bbox}}]` are refused with line and column
+   * the history item is the query as typed, with `{{geocodeArea:...}}`
 
 ## CI and releases
 

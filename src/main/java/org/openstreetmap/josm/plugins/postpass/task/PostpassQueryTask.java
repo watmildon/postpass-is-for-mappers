@@ -6,6 +6,7 @@ import static org.openstreetmap.josm.tools.I18n.tr;
 import java.io.IOException;
 import java.util.Collections;
 import java.util.List;
+import java.util.Map;
 import java.util.function.Supplier;
 
 import javax.swing.JOptionPane;
@@ -16,21 +17,29 @@ import org.openstreetmap.josm.gui.Notification;
 import org.openstreetmap.josm.gui.PleaseWaitRunnable;
 import org.openstreetmap.josm.gui.progress.ProgressMonitor;
 import org.openstreetmap.josm.gui.util.GuiHelper;
+import org.openstreetmap.josm.plugins.postpass.geocode.AreaLookup;
+import org.openstreetmap.josm.plugins.postpass.geocode.AreaLookupException;
+import org.openstreetmap.josm.plugins.postpass.geocode.Geocoder;
+import org.openstreetmap.josm.plugins.postpass.geocode.NominatimGeocoder;
 import org.openstreetmap.josm.plugins.postpass.gui.PostpassPreferences;
 import org.openstreetmap.josm.plugins.postpass.io.IdResultReader;
 import org.openstreetmap.josm.plugins.postpass.io.PostpassClient;
 import org.openstreetmap.josm.plugins.postpass.io.PostpassException;
+import org.openstreetmap.josm.plugins.postpass.overpass.OverpassQl;
 import org.openstreetmap.josm.plugins.postpass.query.IdQuery;
 import org.openstreetmap.josm.plugins.postpass.query.ParentQuery;
 import org.openstreetmap.josm.plugins.postpass.query.PostpassQuery;
 import org.openstreetmap.josm.plugins.postpass.query.QueryText;
+import org.openstreetmap.josm.plugins.postpass.query.QueryValidation;
 import org.openstreetmap.josm.tools.Logging;
 import org.openstreetmap.josm.tools.Utils;
 
 /**
  * Runs one Postpass download on {@code MainApplication.worker}, under one progress dialog:
  * <ol>
- * <li>{@link #realRun()} (worker): the id query; the limits; the confirmation for many objects,
+ * <li>{@link #realRun()} (worker): the areas of {@code {{geocodeArea:...}}}, if any (Nominatim,
+ * then one Postpass request for their polygons' boxes, see {@link AreaLookup}); the id query; the limits;
+ * the confirmation for many objects,
  * asked on the EDT while the worker waits (the EDT is never blocked); then, if asked for, the
  * parent-relation query (PLAN.md D16). Each Postpass request gets a fresh {@link PostpassClient}.</li>
  * <li>{@link #finish()} (EDT): errors, notifications, the history item, and handing the ids to
@@ -82,8 +91,11 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
     /** The network part for the parent lookup, which has its own, shorter timeout. */
     private final Supplier<Runner> parentRunners;
     private final Confirmer confirmer;
+    /** A fresh geocoder per download, for {@code {{geocodeArea:...}}}. */
+    private final Supplier<Geocoder> geocoders;
     private volatile boolean cancelled;
     private volatile Runner current;
+    private volatile Geocoder geocoder;
     private IdResultReader.Result result;
     private RefetchLimits.Decision decision;
     private boolean declined;
@@ -101,7 +113,21 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         this.runners = () -> clientRunner(PostpassClient.fromPreferences());
         this.parentRunners = PARENT_CLIENTS;
         this.confirmer = PostpassQueryTask::askOnEdt;
+        this.geocoders = NominatimGeocoder::new;
     }
+
+    /** For tests that do not pass a geocoder: any area lookup fails, so no test can reach Nominatim by accident. */
+    static final Supplier<Geocoder> NO_GEOCODER = () -> new Geocoder() {
+        @Override
+        public Hit geocode(String name) throws IOException {
+            throw new AreaLookupException("no geocoder in this test");
+        }
+
+        @Override
+        public void cancel() {
+            // nothing in flight
+        }
+    };
 
     /** A fresh client per parent lookup, with the parent lookup's timeout from the preferences. */
     static final Supplier<Runner> PARENT_CLIENTS = () -> clientRunner(PostpassClient.forParentLookup());
@@ -122,11 +148,18 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
     /** A task with separate network parts for the query and for the parent lookup (tests). */
     PostpassQueryTask(PostpassQuery query, ProgressMonitor monitor, Supplier<Runner> runners, Supplier<Runner> parentRunners,
             Confirmer confirmer) {
+        this(query, monitor, runners, parentRunners, confirmer, NO_GEOCODER);
+    }
+
+    /** A task with every network part given (tests, and the live parity harness with the real geocoder). */
+    PostpassQueryTask(PostpassQuery query, ProgressMonitor monitor, Supplier<Runner> runners, Supplier<Runner> parentRunners,
+            Confirmer confirmer, Supplier<Geocoder> geocoders) {
         super(tr("Postpass query"), monitor, false);
         this.query = query;
         this.runners = runners;
         this.parentRunners = parentRunners;
         this.confirmer = confirmer;
+        this.geocoders = geocoders;
     }
 
     /** The network part for one request: a cancelled client cannot be reused. */
@@ -174,8 +207,12 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
                 Logging.info("Postpass: the pasted query names a server; it is ignored and the configured server is used");
             }
             int max = IdQuery.maxFromPreferences();
-            String sql = IdQuery.wrap(query.preparedSql(), max);
             ProgressMonitor pm = getProgressMonitor();
+            Map<String, OverpassQl.Area> areas = lookUpAreas(pm);
+            if (cancelled) {
+                return;
+            }
+            String sql = IdQuery.wrap(areas == null ? query.preparedSql() : query.preparedSql(areas::get), max);
             pm.indeterminateSubTask(tr("Waiting for Postpass. Cancel stops the query on the server."));
             String body = send(sql, runners);
             if (body == null) {
@@ -213,6 +250,36 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
             }
             error = e;
             result = null;
+        }
+    }
+
+    /**
+     * The areas of the query's {@code {{geocodeArea:...}}}, or null when it has none: Nominatim
+     * once per name not known in this session (per Nominatim server), then, on every download,
+     * one Postpass request for the boxes of all the query's polygons, so the box the SQL uses is
+     * as fresh as the polygon. On the worker thread, before the query; Cancel stops either request.
+     */
+    private Map<String, OverpassQl.Area> lookUpAreas(ProgressMonitor pm) throws IOException {
+        List<String> names = QueryValidation.areaNames(query.getSql());
+        if (names.isEmpty()) {
+            return null;
+        }
+        Geocoder g = geocoders.get();
+        geocoder = g;
+        try {
+            if (cancelled) {
+                return null;
+            }
+            AreaLookup lookup = new AreaLookup(g, sql -> {
+                String body = send(sql, runners);
+                if (body == null) {
+                    throw new IOException(tr("Cancelled"));
+                }
+                return body;
+            });
+            return lookup.lookUp(names, pm::indeterminateSubTask);
+        } finally {
+            geocoder = null;
         }
     }
 
@@ -313,6 +380,10 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
         if (r != null) {
             r.cancel();
         }
+        Geocoder g = geocoder;
+        if (g != null) {
+            g.cancel();
+        }
     }
 
     /** The notification about parent relations, as HTML-safe text, or null when there is nothing to say. */
@@ -397,6 +468,9 @@ public class PostpassQueryTask extends PleaseWaitRunnable {
     }
 
     static String errorTitle(Exception e) {
+        if (e instanceof AreaLookupException) {
+            return tr("Area lookup failed");
+        }
         if (e instanceof PostpassException && ((PostpassException) e).isQueryRejected()) {
             return tr("Postpass rejected the query");
         }

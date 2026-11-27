@@ -44,8 +44,9 @@ public class PostpassPreferences extends DefaultTabPreferenceSetting {
     public static final int DEFAULT_MAX = 10_000;
     /** The tab's "Download referrers" checkbox. */
     public static final String PREF_REFERRERS = "postpass.refetch.referrers";
-    /** The tab's "Download relation members" checkbox. */
+    /** The tab's "Download relation members" checkbox; on by default (owner's decision, PLAN.md D17). */
     public static final String PREF_FULL_RELATIONS = "postpass.refetch.fullRelations";
+    public static final boolean DEFAULT_FULL_RELATIONS = true;
     /** The tab's "Download parent relations" checkbox (looked up through Postpass). */
     public static final String PREF_PARENT_RELATIONS = "postpass.refetch.parentRelations";
     public static final boolean DEFAULT_PARENT_RELATIONS = true;

@@ -80,9 +80,9 @@ class PostpassPreferencesTest {
     @Test
     void tabShowsDefaultQueryUntilOneIsStored() {
         try {
-            assertEquals(QueryText.DEFAULT_QUERY, PostpassDownloadSourcePanel.initialQuery());
+            assertEquals(QueryText.DEFAULT_OVERPASS_QUERY, PostpassDownloadSourcePanel.initialQuery());
             Config.getPref().put(PostpassPreferences.PREF_QUERY, "  \n");
-            assertEquals(QueryText.DEFAULT_QUERY, PostpassDownloadSourcePanel.initialQuery(), "an emptied editor shows the default again");
+            assertEquals(QueryText.DEFAULT_OVERPASS_QUERY, PostpassDownloadSourcePanel.initialQuery(), "an emptied editor shows the default again");
             Config.getPref().put(PostpassPreferences.PREF_QUERY, "SELECT osm_type, osm_id FROM postpass_point");
             assertEquals("SELECT osm_type, osm_id FROM postpass_point", PostpassDownloadSourcePanel.initialQuery());
         } finally {

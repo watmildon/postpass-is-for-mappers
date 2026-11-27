@@ -198,8 +198,8 @@ public final class IdResultReader {
         return type == null || id <= 0 ? null : new SimplePrimitiveId(id, type);
     }
 
-    /** {@code N}/{@code W}/{@code R} or {@code node}/{@code way}/{@code relation}, in any case. */
-    static OsmPrimitiveType type(String s) {
+    /** {@code N}/{@code W}/{@code R} or {@code node}/{@code way}/{@code relation}, in any case; null for anything else. */
+    public static OsmPrimitiveType type(String s) {
         switch (s.strip().toLowerCase(Locale.ROOT)) {
         case "n":
         case "node":
@@ -227,7 +227,7 @@ public final class IdResultReader {
     }
 
     /** A numeric string that is a whole {@code long}; -1 otherwise. */
-    static long id(String s) {
+    public static long id(String s) {
         try {
             return new BigDecimal(s.strip()).longValueExact();
         } catch (RuntimeException e) {

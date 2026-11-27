@@ -203,7 +203,15 @@ final class ParityOverpass {
      * same statement and bbox as the wizard query, plus the data timestamp.
      */
     Ids matchedIds(String bboxSetting, String statement) throws IOException {
-        String ql = "[out:json][timeout:90][bbox:" + bboxSetting + "];\n(\n" + statement + "\n);\nout ids;";
+        return matchedIdsOf("[out:json][timeout:90][bbox:" + bboxSetting + "];\n(\n" + statement + "\n);\nout ids;");
+    }
+
+    /** Like {@link #matchedIds(String, String)}, without any bbox (a planet-wide statement). */
+    Ids matchedIdsPlanetWide(String statement) throws IOException {
+        return matchedIdsOf("[out:json][timeout:180];\n(\n" + statement + "\n);\nout ids;");
+    }
+
+    private Ids matchedIdsOf(String ql) throws IOException {
         String body = withFailover("ids query", e -> post(e, ql, Duration.ofSeconds(180)));
         try (JsonReader r = JsonSupport.JSON.createReader(new StringReader(body))) {
             JsonObject o = r.readObject();
@@ -241,6 +249,37 @@ final class ParityOverpass {
                 Logging.setLogLevel(before);
             }
         });
+    }
+
+    /**
+     * The query as JOSM's Overpass download sends it: {@code {{geocodeArea:...}}} (and the other
+     * extended placeholders) expanded by JOSM's own {@code OverpassDownloadReader} code, which asks
+     * the Nominatim server set in JOSM's preferences. No Overpass request is made.
+     *
+     * @throws IOException when JOSM could not expand a placeholder (it then leaves a
+     *         {@code // Failed to evaluate} comment in the query)
+     */
+    static String expandLikeJosm(String query) throws IOException {
+        final class Expander extends OverpassDownloadReader {
+            Expander() {
+                super(new Bounds(0, 0, 1, 1), "https://example.invalid/api/", query);
+            }
+
+            String expanded() {
+                String request = getRequestForBbox(0, 0, 1, 1);
+                return org.openstreetmap.josm.tools.Utils.decodeUrl(request.substring(request.indexOf("?data=") + "?data=".length()));
+            }
+        }
+        String expanded = new Expander().expanded();
+        if (expanded.contains("// Failed to evaluate")) {
+            throw new IOException("JOSM could not expand a placeholder (Nominatim)");
+        }
+        return expanded;
+    }
+
+    /** The objects an already expanded ids query ({@code out ids}) returns, plus the data timestamp. */
+    Ids matchedIdsExpanded(String idsQuery) throws IOException {
+        return matchedIdsOf(idsQuery);
     }
 
     private static Level currentLevel() {

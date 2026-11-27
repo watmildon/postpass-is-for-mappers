@@ -1,7 +1,10 @@
 // SPDX-License-Identifier: MIT
 package org.openstreetmap.josm.plugins.postpass.query;
 
+import java.util.function.Function;
+
 import org.openstreetmap.josm.data.Bounds;
+import org.openstreetmap.josm.plugins.postpass.overpass.OverpassQl;
 
 /**
  * One download request from the Postpass tab: the query as typed, the download area and the
@@ -104,9 +107,17 @@ public final class PostpassQuery {
         return onSuccess;
     }
 
-    /** The SQL to send before the id wrapper; see {@link QueryValidation#prepare}. */
+    /** The SQL to send before the id wrapper, for a query without areas; see {@link QueryValidation#prepare}. */
     public String preparedSql() {
         return QueryValidation.prepare(sql, bounds);
+    }
+
+    /**
+     * The SQL to send before the id wrapper, with the looked-up areas of its
+     * {@code {{geocodeArea:...}}}; see {@link QueryValidation#prepare(String, Bounds, Function)}.
+     */
+    public String preparedSql(Function<String, OverpassQl.Area> areas) {
+        return QueryValidation.prepare(sql, bounds, areas);
     }
 
     /** Why this query cannot be sent, or null. */
@@ -114,8 +125,8 @@ public final class PostpassQuery {
         return QueryValidation.problem(sql, bounds);
     }
 
-    /** The short name for the layer; see {@link QueryText#label}. */
+    /** The short name for the layer; see {@link QueryValidation#label}. */
     public String label() {
-        return QueryText.label(sql);
+        return QueryValidation.label(sql);
     }
 }
