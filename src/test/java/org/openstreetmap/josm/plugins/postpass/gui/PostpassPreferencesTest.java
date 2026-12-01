@@ -2,6 +2,17 @@
 package org.openstreetmap.josm.plugins.postpass.gui;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.awt.Component;
+import java.awt.Container;
+import java.util.ArrayList;
+import java.util.List;
+
+import javax.swing.JComponent;
+import javax.swing.JLabel;
+import javax.swing.JSpinner;
 
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.RegisterExtension;
@@ -87,6 +98,42 @@ class PostpassPreferencesTest {
             assertEquals("SELECT osm_type, osm_id FROM postpass_point", PostpassDownloadSourcePanel.initialQuery());
         } finally {
             Config.getPref().put(PostpassPreferences.PREF_QUERY, null);
+        }
+    }
+
+    /** The tab explains itself: every label, input and unit has a tooltip, and a unit follows its spinner. */
+    @Test
+    void everySettingHasATooltip() {
+        List<JComponent> all = new ArrayList<>();
+        collect(new PostpassPreferences().buildPanel(), all);
+        int spinners = 0;
+        int labelled = 0;
+        for (JComponent c : all) {
+            if (c instanceof JSpinner spinner) {
+                spinners++;
+                assertTrue(spinner.getToolTipText().contains("Default: "), spinner.getToolTipText());
+                assertEquals(spinner.getToolTipText(),
+                        ((JSpinner.DefaultEditor) spinner.getEditor()).getTextField().getToolTipText(), "the text field too");
+                Container row = spinner.getParent();
+                JLabel unit = (JLabel) row.getComponent(row.getComponentCount() - 1);
+                assertTrue(List.of("seconds", "objects").contains(unit.getText()), unit.getText());
+                assertEquals(spinner.getToolTipText(), unit.getToolTipText());
+            } else if (c instanceof JLabel label && label.getLabelFor() != null) {
+                labelled++;
+                assertNotNull(label.getToolTipText(), label.getText());
+                assertEquals(((JComponent) label.getLabelFor()).getToolTipText(), label.getToolTipText(), label.getText());
+            }
+        }
+        assertEquals(4, spinners);
+        assertEquals(5, labelled, "the server field and the four spinners");
+    }
+
+    private static void collect(Container parent, List<JComponent> into) {
+        for (Component c : parent.getComponents()) {
+            if (c instanceof JComponent jc) {
+                into.add(jc);
+                collect(jc, into);
+            }
         }
     }
 }

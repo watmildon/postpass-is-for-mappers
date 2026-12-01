@@ -105,14 +105,27 @@ public class PostpassDownloadSourcePanel extends AbstractDownloadSourcePanel<Pos
         innerPanel.add(scrollPane, BorderLayout.CENTER);
         innerPanel.add(arrowButton, BorderLayout.EAST);
 
-        referrers.setToolTipText(tr("<html>Also download the ways and relations that use the objects found (one OSM API request per object).<br>"
-                + "This includes their parent relations, so the Postpass parent lookup is then skipped.</html>"));
-        fullRelations.setToolTipText(tr("Also download all members of relations found (boundaries and routes can be very large)"));
-        parentRelations.setToolTipText(tr("<html>Also download the relations (routes, multipolygons...) that contain the objects found,<br>"
-                + "without their members, so that splitting or deleting a way keeps them intact.<br>"
-                + "Parents of nodes and ways are looked up with one more Postpass query; parents of relations found<br>"
-                + "are asked from the OSM API, one request per relation, up to {0} relations.<br>"
-                + "Not needed with \"Download referrers\", which brings them anyway.</html>", FetchPlan.MAX_RELATION_REFERRERS));
+        parentRelations.setToolTipText(PostpassPreferences.tip(
+                tr("Also download the relations (routes, multipolygons, boundaries, turn restrictions...) "
+                        + "that contain the objects found, without their members."),
+                tr("With them loaded, JOSM knows that a way belongs to a relation and can warn you or update the relation "
+                        + "when you split, reverse, merge or delete the way. Without them you can break a relation without noticing."),
+                tr("Parents of nodes and ways are looked up with one more Postpass query. Parents of relations found "
+                        + "are asked from the OSM API, one request per relation, for up to {0} relations.",
+                        FetchPlan.MAX_RELATION_REFERRERS),
+                tr("Not needed with \"Download referrers\", which brings them anyway."),
+                tr("Default: on")));
+        fullRelations.setToolTipText(PostpassPreferences.tip(
+                tr("Download the relations your query found together with all their members, "
+                        + "as (._;>;); does in an Overpass query."),
+                tr("Boundaries and routes can be very large. Untick this to get the relations without their members."),
+                tr("This is about relations the query itself found, not parent relations, which always come without members."),
+                tr("Default: on")));
+        referrers.setToolTipText(PostpassPreferences.tip(
+                tr("Also download the ways and relations that use each object found."),
+                tr("This costs one OSM API request per object, so it is slow for large results."),
+                tr("It includes the parent relations, so the Postpass parent lookup is then skipped."),
+                tr("Default: off")));
         referrers.setSelected(Config.getPref().getBoolean(PostpassPreferences.PREF_REFERRERS, false));
         fullRelations.setSelected(fullRelationsPreference());
         parentRelations.setSelected(parentRelationsPreference());
