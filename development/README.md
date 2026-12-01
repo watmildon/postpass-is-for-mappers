@@ -1,7 +1,8 @@
 # Development
 
 Notes for working on the plugin. The user-facing documentation is the top-level
-[README](../README.md); the release checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md).
+[README](../README.md), the [Overpass QL reference](../docs/overpass-ql.md) and the [SQL guide](../docs/sql.md); the release
+checklist is in [CONTRIBUTING.md](../CONTRIBUTING.md).
 
 ## Layout
 
@@ -128,6 +129,58 @@ in the manual checklist.
    Postpass cancel the query, and aborts the whole download, including during the parent lookup.
    A cancel that lands after an answer arrived is caught by the task's own flag.
 
+## What is sent to Postpass
+
+**The id query.** The user's SQL (or the translation of their Overpass QL) is cleaned up and
+wrapped so that only ids come back, then sent to `interpreter` with `options[geojson]=false`:
+
+```sql
+SELECT DISTINCT osm_type, osm_id FROM (
+<the query>
+) AS postpass_ids LIMIT 10001
+```
+
+The limit is the "Never download more than" preference plus one, so "more than the maximum" can
+be told apart from "exactly the maximum".
+
+**The parent lookup.** One request, whatever the number of objects. Its SQL always has the same
+shape: two parts joined by `UNION ALL` (the nodes and the ways, or one type's ids split in two,
+or a single id in both), each matching its ids through a sub-select array
+(`&& (SELECT ARRAY[...]::bigint[])`). That shape keeps Postgres on the member index for any
+number of ids, so the lookup normally takes about a second, even for 10,000 objects. It needs
+the standard osm2pgsql relation table (`planet_osm_rels` and `planet_osm_member_ids`).
+
+**Language detection.** `QueryLanguage` looks at the first word after a pasted header, comments
+and opening parentheses: `SELECT`, `WITH`, `VALUES` or `TABLE` means SQL. `/* */` comments nest
+in SQL but not in Overpass QL, so the check is made both ways. The user-facing description is in
+[docs/overpass-ql.md](../docs/overpass-ql.md#which-language).
+
+**The SQL examples** in [docs/sql.md](../docs/sql.md) were each run once against the public Postpass server while the
+plugin was built, with `{{bbox}}` replaced by a small area of central Karlsruhe.
+
+## Preference keys
+
+| Key | Default | Set from |
+|---|---|---|
+| `postpass.server.url` | `https://postpass.geofabrik.de/api/` | Preferences tab |
+| `postpass.timeout.seconds` | 300 | Preferences tab |
+| `postpass.parentRelations.timeout.seconds` | 30 | Preferences tab |
+| `postpass.refetch.confirmAbove` | 500 | Preferences tab |
+| `postpass.refetch.max` | 10000 | Preferences tab |
+| `postpass.refetch.parentRelations` | on | "Download parent relations" checkbox |
+| `postpass.refetch.referrers` | off | "Download referrers" checkbox |
+| `postpass.refetch.fullRelations` | on | "Download relation members" checkbox |
+| `postpass.query` | empty (show the example) | The last query |
+| `postpass.queries` | | Saved queries and history |
+| `postpass.query-list.opened` | | Whether the saved-query list is open |
+| `download.tabsplit.postpassdownloadpanel` | | The tab's height |
+
+The preferences tab explains each of its settings in a tooltip (on the label, the input and the
+unit), so the README does not repeat them.
+
+One JOSM preference changes what the plugin does: with `download.overpass.for-multi-fetch` set,
+JOSM uses Overpass instead of the OSM API to download the objects found.
+
 ## Manual checklist
 
 Run in a real JOSM, on JOSM 19439 and on the current tested build, both on Java 21. Do not upload
@@ -204,7 +257,7 @@ test edits.
    * `node[amenity=cafe]; out;` without a selected area runs planet-wide (expect a few seconds),
      `node[amenity=cafe]({{bbox}}); out;` without an area says "Select a download area first."
    * the history item is the Overpass QL as typed, and loads back into the editor unchanged
-   * the SQL path is unchanged: the README's SQL examples still run (the default query is now Overpass QL)
+   * the SQL path is unchanged: the SQL examples in `docs/sql.md` still run (the default query is now Overpass QL)
 9. **Areas (`{{geocodeArea:...}}`).**
    * paste the README's Utah query from Overpass Turbo with no area selected on the map: Download
      is accepted; the progress window shows "Looking up ... with Nominatim", then "Looking up the
